@@ -1,0 +1,602 @@
+'use client'
+
+import { Suspense, useEffect, useState, useRef } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import type { Session } from '@supabase/supabase-js'
+import { supabase } from '../../../lib/supabase'
+
+type Question = {
+  id: number
+  question_text: string
+  option_a: string
+  option_b: string
+  option_c: string
+  option_d: string
+  correct_answer: string
+  explanation: string | null
+}
+
+type ExamPhase = 'setup' | 'exam' | 'result'
+
+type Selection = { type: 'exam'; index: number } | { type: 'random' } | null
+
+const QUESTIONS_PER_EXAM = 50
+const TIME_PER_QUESTION = 60 // giây
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+type ExamInfo = {
+  index: number
+  startQuestion: number
+  endQuestion: number
+  baseCount: number
+  isPartial: boolean
+}
+
+// Chia đề: Đề 1 = câu 1-50, Đề 2 = câu 51-100, ...
+// Đề cuối nếu thiếu 50 câu sẽ được bù bằng câu ngẫu nhiên (Phương án A)
+function buildExams(total: number): ExamInfo[] {
+  const examCount = Math.max(1, Math.ceil(total / QUESTIONS_PER_EXAM))
+  return Array.from({ length: examCount }, (_, i) => {
+    const start = i * QUESTIONS_PER_EXAM
+    const end = Math.min(start + QUESTIONS_PER_EXAM, total)
+    return {
+      index: i,
+      startQuestion: start + 1,
+      endQuestion: end,
+      baseCount: end - start,
+      isPartial: end - start < QUESTIONS_PER_EXAM && total > QUESTIONS_PER_EXAM,
+    }
+  })
+}
+
+function ExamContent() {
+  const params = useParams()
+  const router = useRouter()
+  const docId = params.docId as string
+
+  const [phase, setPhase] = useState<ExamPhase>('setup')
+  const [selection, setSelection] = useState<Selection>(null)
+  const [allQuestions, setAllQuestions] = useState<Question[]>([])
+  const [examQuestions, setExamQuestions] = useState<Question[]>([])
+  const [loading, setLoading] = useState(true)
+  const [docTitle, setDocTitle] = useState('')
+
+  // Trạng thái làm bài
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const [answers, setAnswers] = useState<Map<number, string>>(new Map())
+  const [timeLeft, setTimeLeft] = useState(0)
+  const [startTime, setStartTime] = useState(0)
+  const [endTime, setEndTime] = useState(0)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [submitted, setSubmitted] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  // Auth
+  const [session, setSession] = useState<Session | null>(null)
+
+  // Kiểm tra đăng nhập
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        router.replace('/login')
+        return
+      }
+      setSession(data.session)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (!newSession) {
+        router.replace('/login')
+        return
+      }
+      setSession(newSession)
+    })
+    return () => subscription.unsubscribe()
+  }, [router])
+
+  // Tải dữ liệu
+  useEffect(() => {
+    if (!docId) return
+    const load = async () => {
+      try {
+        const { data: doc } = await supabase
+          .from('law_documents')
+          .select('title, short_title')
+          .eq('id', docId)
+          .single()
+        if (doc) setDocTitle(doc.short_title || doc.title)
+
+        const { data, error } = await supabase
+          .from('questions')
+          .select('id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation')
+          .eq('law_document_id', docId)
+          .order('id', { ascending: true })
+
+        if (error) {
+          console.error('Lỗi tải câu hỏi:', error.message)
+          return
+        }
+
+        setAllQuestions((data ?? []) as Question[])
+      } catch (err) {
+        console.error('Lỗi tải dữ liệu:', err)
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [docId])
+
+  // Đếm thời gian
+  useEffect(() => {
+    if (phase !== 'exam') return
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          // Hết giờ: tự nộp bài
+          if (timerRef.current) clearInterval(timerRef.current)
+          setEndTime(Date.now())
+          setSubmitted(true)
+          setPhase('result')
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current)
+    }
+  }, [phase])
+
+  const totalAvailable = allQuestions.length
+  const exams = buildExams(totalAvailable)
+  const questionsPerRun = Math.min(QUESTIONS_PER_EXAM, totalAvailable)
+
+  const startExam = () => {
+    if (!selection || totalAvailable === 0) return
+    let selected: Question[]
+
+    if (selection.type === 'random') {
+      selected = shuffle(allQuestions).slice(0, QUESTIONS_PER_EXAM)
+    } else {
+      const start = selection.index * QUESTIONS_PER_EXAM
+      const base = allQuestions.slice(start, start + QUESTIONS_PER_EXAM)
+      const missing = QUESTIONS_PER_EXAM - base.length
+      if (missing > 0) {
+        const baseIds = new Set(base.map((q) => q.id))
+        const pool = shuffle(allQuestions.filter((q) => !baseIds.has(q.id)))
+        selected = [...base, ...pool.slice(0, missing)]
+      } else {
+        selected = base
+      }
+    }
+
+    setExamQuestions(selected)
+    setAnswers(new Map())
+    setCurrentIndex(0)
+    setTimeLeft(selected.length * TIME_PER_QUESTION)
+    setStartTime(Date.now())
+    setEndTime(0)
+    setSubmitted(false)
+    setPhase('exam')
+  }
+
+  // Nộp bài + lưu kết quả vào DB
+  const handleSubmit = async () => {
+    if (timerRef.current) clearInterval(timerRef.current)
+    const now = Date.now()
+    setEndTime(now)
+    setSubmitted(true)
+    setPhase('result')
+
+    // Lưu kết quả vào Supabase
+    if (!session || !docId || examQuestions.length === 0) return
+    setSaving(true)
+    try {
+      const correct = examQuestions.filter((q) => answers.get(q.id) === q.correct_answer).length
+      const wrong = examQuestions.filter((q) => answers.has(q.id) && answers.get(q.id) !== q.correct_answer).length
+      const skipped = examQuestions.length - answers.size
+      const score = Math.round((correct / examQuestions.length) * 100)
+
+      const { data: sessionRow, error: sessionErr } = await supabase
+        .from('exam_sessions')
+        .insert({
+          user_id: session.user.id,
+          law_document_id: docId,
+          started_at: startTime > 0 ? new Date(startTime).toISOString() : undefined,
+          completed_at: new Date(now).toISOString(),
+          score,
+          total_questions: examQuestions.length,
+          correct_answers: correct,
+          wrong_answers: wrong,
+          skipped_questions: skipped,
+        })
+        .select('id')
+        .single()
+
+      if (!sessionErr && sessionRow) {
+        const answerRows = examQuestions.map((q) => ({
+          session_id: sessionRow.id,
+          question_id: q.id,
+          selected_answer: answers.get(q.id) || null,
+          is_correct: answers.get(q.id) === q.correct_answer,
+        }))
+        await supabase.from('exam_answers').insert(answerRows)
+      }
+    } catch (err) {
+      console.error('Lỗi lưu kết quả:', err)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const selectAnswer = (questionId: number, answer: string) => {
+    setAnswers((prev) => {
+      const next = new Map(prev)
+      next.set(questionId, answer)
+      return next
+    })
+  }
+
+  const formatTime = (seconds: number) => {
+    const m = Math.floor(seconds / 60)
+    const s = seconds % 60
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+  }
+
+  const answeredCount = answers.size
+  const totalTimeUsed = submitted && endTime > 0 ? Math.round((endTime - startTime) / 1000) : 0
+
+  // Tính kết quả
+  const correctCount = examQuestions.filter((q) => answers.get(q.id) === q.correct_answer).length
+  const wrongCount = examQuestions.filter((q) => answers.has(q.id) && answers.get(q.id) !== q.correct_answer).length
+  const skippedCount = examQuestions.length - answeredCount
+  const scorePercent = examQuestions.length > 0 ? Math.round((correctCount / examQuestions.length) * 100) : 0
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
+          <p className="text-white text-sm">Đang tải câu hỏi...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== MÀN HÌNH CHỌN ĐỀ =====
+  if (phase === 'setup') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <button onClick={() => router.push('/')} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              <span className="text-sm font-medium">Quay lại</span>
+            </button>
+            <h1 className="text-base font-bold text-gray-900">{docTitle}</h1>
+            <div className="w-20" />
+          </div>
+        </nav>
+
+        <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8">
+            <h2 className="text-xl font-bold text-gray-900 mb-6">Chọn đề ôn tập</h2>
+
+            {totalAvailable > 0 && (
+              <>
+                {/* Danh sách đề */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+                  {exams.map((exam) => {
+                    const isSel = selection?.type === 'exam' && selection.index === exam.index
+                    return (
+                      <button
+                        key={exam.index}
+                        onClick={() => setSelection({ type: 'exam', index: exam.index })}
+                        className={`rounded-xl border-2 p-4 text-left transition ${
+                          isSel ? 'border-blue-500 bg-blue-50 shadow-sm' : 'border-gray-200 hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center gap-2">
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSel ? 'bg-blue-500' : 'bg-gray-100'}`}>
+                              <span className={`text-sm font-bold ${isSel ? 'text-white' : 'text-gray-500'}`}>{exam.index + 1}</span>
+                            </div>
+                            <h3 className="font-semibold text-gray-900 text-sm">Đề {exam.index + 1}</h3>
+                          </div>
+                          {isSel && (
+                            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                          )}
+                        </div>
+                        <p className="text-xs text-gray-500">Câu {exam.startQuestion}–{exam.endQuestion}</p>
+                        {exam.isPartial && (
+                          <p className="text-xs text-blue-500 mt-1">+ {QUESTIONS_PER_EXAM - exam.baseCount} câu ngẫu nhiên</p>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Chế độ ngẫu nhiên */}
+                <button
+                  onClick={() => setSelection({ type: 'random' })}
+                  className={`w-full rounded-xl border-2 p-5 text-left transition mb-8 ${
+                    selection?.type === 'random' ? 'border-blue-500 bg-blue-50 shadow-sm' : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center ${selection?.type === 'random' ? 'bg-blue-500' : 'bg-gray-100'}`}>
+                      <svg xmlns="http://www.w3.org/2000/svg" className={`w-5 h-5 ${selection?.type === 'random' ? 'text-white' : 'text-gray-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-gray-900">Ngẫu nhiên</h3>
+                      <p className="text-sm text-gray-500">Trộn ngẫu nhiên {questionsPerRun} câu từ tất cả {totalAvailable} câu hỏi. Phù hợp luyện đề, kiểm tra kiến thức.</p>
+                    </div>
+                  </div>
+                </button>
+              </>
+            )}
+
+            <div className="grid grid-cols-3 gap-4 mb-8">
+              <div className="rounded-lg bg-gray-50 border border-gray-100 p-4 text-center">
+                <p className="text-2xl font-bold text-gray-900">{totalAvailable}</p>
+                <p className="text-xs text-gray-500 mt-1">Tổng câu hỏi</p>
+              </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-100 p-4 text-center">
+                <p className="text-2xl font-bold text-blue-600">{questionsPerRun}</p>
+                <p className="text-xs text-gray-500 mt-1">Số câu làm bài</p>
+              </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-100 p-4 text-center">
+                <p className="text-2xl font-bold text-cyan-600">{questionsPerRun} phút</p>
+                <p className="text-xs text-gray-500 mt-1">Thời gian</p>
+              </div>
+            </div>
+
+            {totalAvailable === 0 ? (
+              <div className="text-center py-6">
+                <p className="text-gray-500 text-sm">Văn bản này chưa có câu hỏi nào.</p>
+              </div>
+            ) : (
+              <button
+                onClick={startExam}
+                disabled={!selection}
+                className="w-full rounded-xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-3.5 text-base font-semibold text-white hover:opacity-90 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Bắt đầu làm bài
+              </button>
+            )}
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  // ===== MÀN HÌNH LÀM BÀI =====
+  if (phase === 'exam') {
+    const q = examQuestions[currentIndex]
+    const progress = ((currentIndex + 1) / examQuestions.length) * 100
+    const isUrgent = timeLeft < 300
+
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col">
+        {/* Thanh trên */}
+        <div className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+            <div className={`flex items-center gap-2 font-mono text-lg font-bold ${isUrgent ? 'text-red-500' : 'text-gray-900'}`}>
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {formatTime(timeLeft)}
+            </div>
+            <span className="text-sm font-medium text-gray-600">
+              Câu {currentIndex + 1}/{examQuestions.length}
+            </span>
+            <button
+              onClick={handleSubmit}
+              className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition"
+            >
+              Nộp bài
+            </button>
+          </div>
+          {/* Thanh tiến trình */}
+          <div className="h-1 bg-gray-100">
+            <div className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 transition-all duration-300" style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+
+        {/* Câu hỏi */}
+        <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6">
+            <p className="text-xs font-semibold text-blue-600 mb-3">Câu {currentIndex + 1}</p>
+            <h2 className="text-base font-medium text-gray-900 leading-relaxed mb-6">{q.question_text}</h2>
+
+            <div className="space-y-3">
+              {(['A', 'B', 'C', 'D'] as const).map((letter) => {
+                const optionText = q[`option_${letter.toLowerCase()}` as 'option_a' | 'option_b' | 'option_c' | 'option_d']
+                const isSelected = answers.get(q.id) === letter
+                return (
+                  <button
+                    key={letter}
+                    onClick={() => selectAnswer(q.id, letter)}
+                    className={`w-full flex items-start gap-3 rounded-xl border-2 p-4 text-left transition ${
+                      isSelected
+                        ? 'border-blue-500 bg-blue-50'
+                        : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-sm font-bold ${
+                      isSelected ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-600'
+                    }`}>
+                      {letter}
+                    </span>
+                    <span className="text-sm text-gray-800 leading-relaxed pt-1">{optionText}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Điều hướng */}
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+              disabled={currentIndex === 0}
+              className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              ← Câu trước
+            </button>
+            <span className="text-xs text-gray-400">{answeredCount}/{examQuestions.length} đã trả lời</span>
+            {currentIndex < examQuestions.length - 1 ? (
+              <button
+                onClick={() => setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1))}
+                className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+              >
+                Câu sau →
+              </button>
+            ) : (
+              <button
+                onClick={handleSubmit}
+                className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90 transition"
+              >
+                Nộp bài
+              </button>
+            )}
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  // ===== MÀN HÌNH KẾT QUẢ =====
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <h1 className="text-base font-bold text-gray-900">Kết quả bài làm</h1>
+          <button onClick={() => router.push('/')} className="text-sm text-gray-500 hover:text-gray-900 transition">
+            Về trang chủ
+          </button>
+        </div>
+      </nav>
+
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+        {/* Thẻ điểm */}
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center mb-8">
+          {saving && (
+            <div className="flex items-center justify-center gap-2 mb-4">
+              <div className="w-4 h-4 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
+              <span className="text-sm text-gray-500">Đang lưu kết quả...</span>
+            </div>
+          )}
+          <div className="text-5xl mb-3">{scorePercent >= 80 ? '🎉' : scorePercent >= 60 ? '👍' : '💪'}</div>
+          <h2 className="text-3xl font-bold text-gray-900 mb-1">{correctCount}/{examQuestions.length}</h2>
+          <p className="text-lg font-semibold text-blue-600 mb-4">Đạt {scorePercent}%</p>
+          <div className="flex items-center justify-center gap-6 text-sm text-gray-500">
+            <span>⏱ {formatTime(totalTimeUsed)}</span>
+            <span className="text-green-600">✓ {correctCount} đúng</span>
+            <span className="text-red-500">✗ {wrongCount} sai</span>
+            <span className="text-gray-400">○ {skippedCount} bỏ qua</span>
+          </div>
+          <div className="flex items-center justify-center gap-3 mt-6">
+            <button
+              onClick={() => { setPhase('setup'); setSelection(null); setAnswers(new Map()); setCurrentIndex(0); setSubmitted(false); setEndTime(0) }}
+              className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:opacity-90 transition"
+            >
+              Làm lại
+            </button>
+            <button
+              onClick={() => router.push('/')}
+              className="rounded-lg border border-gray-200 px-6 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+            >
+              Về trang chủ
+            </button>
+          </div>
+        </div>
+
+        {/* Xem lại chi tiết + giải thích */}
+        <h3 className="text-lg font-semibold text-gray-800 mb-4">Xem lại chi tiết</h3>
+        <div className="space-y-4">
+          {examQuestions.map((q, idx) => {
+            const userAnswer = answers.get(q.id) ?? null
+            const isCorrect = userAnswer === q.correct_answer
+            const isSkipped = userAnswer === null
+
+            return (
+              <div key={q.id} className={`bg-white rounded-xl border shadow-sm p-5 ${
+                isCorrect ? 'border-green-200' : isSkipped ? 'border-gray-200' : 'border-red-200'
+              }`}>
+                <div className="flex items-start gap-3 mb-3">
+                  <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${
+                    isCorrect ? 'bg-green-100 text-green-600' : isSkipped ? 'bg-gray-100 text-gray-500' : 'bg-red-100 text-red-500'
+                  }`}>
+                    {isCorrect ? '✓' : isSkipped ? '○' : '✗'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs text-gray-400 mb-1">Câu {idx + 1}</p>
+                    <p className="text-sm font-medium text-gray-900 leading-relaxed">{q.question_text}</p>
+                  </div>
+                </div>
+
+                <div className="ml-10 space-y-1.5 mb-3">
+                  {(['A', 'B', 'C', 'D'] as const).map((letter) => {
+                    const optionText = q[`option_${letter.toLowerCase()}` as 'option_a' | 'option_b' | 'option_c' | 'option_d']
+                    const isThisCorrect = q.correct_answer === letter
+                    const isThisSelected = userAnswer === letter
+                    let cls = 'text-gray-600'
+                    if (isThisCorrect) cls = 'text-green-600 font-semibold'
+                    else if (isThisSelected && !isCorrect) cls = 'text-red-500 line-through'
+                    return (
+                      <p key={letter} className={`text-sm ${cls}`}>
+                        {letter}. {optionText}
+                        {isThisCorrect && ' ✓'}
+                        {isThisSelected && !isThisCorrect && ' (bạn chọn)'}
+                      </p>
+                    )
+                  })}
+                </div>
+
+                {/* Giải thích từ cơ sở dữ liệu */}
+                {q.explanation && (
+                  <div className="ml-10 rounded-lg bg-blue-50 border border-blue-100 px-4 py-3">
+                    <p className="text-xs font-semibold text-blue-600 mb-1">💡 Giải thích</p>
+                    <p className="text-sm text-blue-800 leading-relaxed">{q.explanation}</p>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default function ExamPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
+            <p className="text-white text-sm">Đang tải...</p>
+          </div>
+        </div>
+      }
+    >
+      <ExamContent />
+    </Suspense>
+  )
+}
