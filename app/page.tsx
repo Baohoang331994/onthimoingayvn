@@ -50,6 +50,8 @@ type LeaderboardEntry = {
   id: string
   name: string
   averageScore: number
+  bestScore: number
+  examCount: number
 }
 
 type Announcement = {
@@ -218,12 +220,24 @@ export default function Home() {
         if (error) throw error
 
         const entries: LeaderboardEntry[] = (data ?? [])
-          .map((entry: { user_id: string; display_name: string; average_score: number | string }) => ({
+          .map((entry: {
+            user_id: string
+            display_name: string
+            average_score: number | string
+            best_score: number | string
+            exam_count: number | string
+          }) => ({
             id: entry.user_id,
             name: entry.display_name,
             averageScore: Number(entry.average_score),
+            bestScore: Number(entry.best_score),
+            examCount: Number(entry.exam_count),
           }))
-          .filter((entry: LeaderboardEntry) => Number.isFinite(entry.averageScore))
+          .filter((entry: LeaderboardEntry) =>
+            Number.isFinite(entry.averageScore)
+            && Number.isFinite(entry.bestScore)
+            && Number.isFinite(entry.examCount),
+          )
 
         if (active) setLeaderboard(entries)
       } catch (err) {
@@ -444,23 +458,33 @@ export default function Home() {
                     {leaderboard.map((entry, index) => {
                       const rank = LEADERBOARD_RANKS[index]
                       return (
-                        <li key={entry.id} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
-                          <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
-                          <span className="min-w-0 flex-1 truncate text-sm font-extrabold" title={entry.name}>
-                            <span className="sr-only">{entry.name}</span>
-                            <span aria-hidden="true">
-                              {splitGraphemes(entry.name).map((letter, letterIndex) => (
-                                <span
-                                  key={`${letter}-${letterIndex}`}
-                                  className={`leaderboard-name-letter ${rank.nameClass}`}
-                                  style={{ animationDelay: `${(letterIndex % 14) * 45}ms` }}
-                                >
-                                  {letter === ' ' ? '\u00a0' : letter}
-                                </span>
-                              ))}
+                        <li key={entry.id} className={`min-w-0 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
+                            <span className="min-w-0 flex-1 truncate text-sm font-extrabold" title={entry.name}>
+                              <span className="sr-only">{entry.name}</span>
+                              <span aria-hidden="true">
+                                {splitGraphemes(entry.name).map((letter, letterIndex) => (
+                                  <span
+                                    key={`${letter}-${letterIndex}`}
+                                    className={`leaderboard-name-letter ${rank.nameClass}`}
+                                    style={{ animationDelay: `${(letterIndex % 14) * 45}ms` }}
+                                  >
+                                    {letter === ' ' ? '\u00a0' : letter}
+                                  </span>
+                                ))}
+                              </span>
                             </span>
-                          </span>
-                          <span className="shrink-0 rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-700">{Math.round(entry.averageScore)}%</span>
+                            <span
+                              className="shrink-0 rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-700"
+                              title="Điểm trung bình"
+                            >
+                              {Math.round(entry.averageScore)}%
+                            </span>
+                          </div>
+                          <p className="mt-1.5 pl-7 text-[11px] text-slate-600">
+                            {entry.examCount} bài thi <span aria-hidden="true">•</span> Cao nhất {Math.round(entry.bestScore)}%
+                          </p>
                         </li>
                       )
                     })}

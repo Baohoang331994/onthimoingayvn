@@ -1,8 +1,12 @@
+drop function if exists public.get_top_exam_leaderboard();
+
 create or replace function public.get_top_exam_leaderboard()
 returns table (
   user_id uuid,
   display_name text,
-  average_score numeric
+  average_score numeric,
+  best_score numeric,
+  exam_count bigint
 )
 language sql
 stable
@@ -16,13 +20,19 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
-    avg(es.score)::numeric
+    avg(es.score)::numeric,
+    max(es.score)::numeric,
+    count(*)::bigint
   from public.profiles p
   join public.exam_sessions es on es.user_id = p.id
   where auth.uid() is not null
     and es.completed_at is not null
   group by p.id, p.full_name, p.email
-  order by avg(es.score) desc, p.id
+  order by
+    avg(es.score) desc,
+    max(es.score) desc,
+    count(*) desc,
+    p.id
   limit 3;
 $$;
 
