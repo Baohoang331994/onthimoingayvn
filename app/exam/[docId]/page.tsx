@@ -22,6 +22,7 @@ type Selection = { type: 'exam'; index: number } | { type: 'random' } | null
 
 const QUESTIONS_PER_EXAM = 50
 const TIME_PER_QUESTION = 60 // giây
+const QUESTION_PAGE_SIZE = 1000
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr]
@@ -68,6 +69,7 @@ function ExamContent() {
   const [examQuestions, setExamQuestions] = useState<Question[]>([])
   const [loading, setLoading] = useState(true)
   const [docTitle, setDocTitle] = useState('')
+  const [loadError, setLoadError] = useState('')
 
   // Trạng thái làm bài
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -105,28 +107,53 @@ function ExamContent() {
   useEffect(() => {
     if (!docId) return
     const load = async () => {
+      setLoading(true)
+      setLoadError('')
       try {
-        const { data: doc } = await supabase
+        const { data: doc, error: docError } = await supabase
           .from('law_documents')
           .select('title, short_title')
           .eq('id', docId)
           .single()
+        if (docError) {
+          throw new Error('Không tải được văn bản: ' + docError.message)
+        }
         if (doc) setDocTitle(doc.short_title || doc.title)
 
-        const { data, error } = await supabase
+        const { count, error: countError } = await supabase
           .from('questions')
-          .select('id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation')
+          .select('id', { count: 'exact', head: true })
           .eq('law_document_id', docId)
-          .order('id', { ascending: true })
 
-        if (error) {
-          console.error('Lỗi tải câu hỏi:', error.message)
-          return
+        if (countError) {
+          throw new Error('Không đếm được câu hỏi: ' + countError.message)
+        }
+        if (count === null) {
+          throw new Error('Không nhận được số lượng câu hỏi.')
         }
 
-        setAllQuestions((data ?? []) as Question[])
+        const questions: Question[] = []
+        for (let from = 0; from < count; from += QUESTION_PAGE_SIZE) {
+          const { data, error } = await supabase
+            .from('questions')
+            .select('id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation')
+            .eq('law_document_id', docId)
+            .order('id', { ascending: true })
+            .range(from, Math.min(from + QUESTION_PAGE_SIZE - 1, count - 1))
+
+          if (error) {
+            throw new Error('Lỗi tải câu hỏi: ' + error.message)
+          }
+          if (!data?.length) {
+            throw new Error('Dữ liệu câu hỏi thay đổi trong lúc tải. Vui lòng tải lại trang.')
+          }
+          questions.push(...(data as Question[]))
+        }
+
+        setAllQuestions(questions)
       } catch (err) {
         console.error('Lỗi tải dữ liệu:', err)
+        setLoadError(err instanceof Error ? err.message : 'Đã xảy ra lỗi khi tải dữ liệu.')
       } finally {
         setLoading(false)
       }
@@ -277,7 +304,7 @@ function ExamContent() {
       <div className="min-h-screen bg-gray-50">
         <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
           <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <button onClick={() => router.push('/')} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition">
+            <button onClick={() => router.push('/')} className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 text-sky-700 hover:border-sky-300 hover:bg-sky-100 transition">
               <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
@@ -365,7 +392,11 @@ function ExamContent() {
               </div>
             </div>
 
-            {totalAvailable === 0 ? (
+            {loadError ? (
+              <div className="text-center py-6">
+                <p className="text-red-600 text-sm">{loadError}</p>
+              </div>
+            ) : totalAvailable === 0 ? (
               <div className="text-center py-6">
                 <p className="text-gray-500 text-sm">Văn bản này chưa có câu hỏi nào.</p>
               </div>
@@ -454,7 +485,7 @@ function ExamContent() {
             <button
               onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
               disabled={currentIndex === 0}
-              className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              className="rounded-lg border border-amber-200 bg-amber-50/70 px-5 py-2.5 text-sm font-medium text-amber-800 hover:border-amber-300 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
             >
               ← Câu trước
             </button>
@@ -462,7 +493,7 @@ function ExamContent() {
             {currentIndex < examQuestions.length - 1 ? (
               <button
                 onClick={() => setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1))}
-                className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+                className="rounded-lg border border-cyan-200 bg-cyan-50/70 px-5 py-2.5 text-sm font-medium text-cyan-800 hover:border-cyan-300 hover:bg-cyan-100 transition"
               >
                 Câu sau →
               </button>

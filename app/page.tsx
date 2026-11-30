@@ -6,6 +6,19 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 
 const QUESTIONS_PER_EXAM = 50
+const DOCUMENT_CARD_BORDER_COLORS = [
+  'border-sky-200/80 hover:border-sky-300',
+  'border-cyan-200/80 hover:border-cyan-300',
+  'border-teal-200/80 hover:border-teal-300',
+] as const
+
+function normalizeSearchText(value: string) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+}
 
 type LawDocument = {
   id: string
@@ -28,6 +41,7 @@ export default function Home() {
   const [totalQuestions, setTotalQuestions] = useState(0)
   const [totalExams, setTotalExams] = useState(0)
   const [loadError, setLoadError] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -56,45 +70,48 @@ export default function Home() {
     if (checking) return
     const loadDocuments = async () => {
       try {
-        const { data: docRows, error } = await supabase
+        const { data: docRows, error: documentError } = await supabase
           .from('law_documents')
           .select('id, code, title, short_title')
           .order('code', { ascending: true })
 
-        if (error) {
-          setLoadError('Không tải được danh sách văn bản luật: ' + error.message)
+        if (documentError) {
+          setLoadError('Không tải được danh sách văn bản luật: ' + documentError.message)
           return
         }
 
         const docs = (docRows ?? []) as LawDocument[]
 
-        // Đếm số câu hỏi theo từng văn bản (chỉ lấy 1 cột, không tải toàn bộ bảng)
-        const countMap = new Map<string, number>()
-        const { data: questionRows } = await supabase
-          .from('questions')
-          .select('law_document_id')
-        if (questionRows) {
-          for (const q of questionRows as { law_document_id: string }[]) {
-            countMap.set(q.law_document_id, (countMap.get(q.law_document_id) ?? 0) + 1)
-          }
-        }
+        const cards = await Promise.all(
+          docs.map(async (doc): Promise<DocumentCard> => {
+            const { count, error: countError } = await supabase
+              .from('questions')
+              .select('id', { count: 'exact', head: true })
+              .eq('law_document_id', doc.id)
 
-        // Số đề = ceil(số câu / 50) — khớp với logic chia đề bên trang exam
-        const cards: DocumentCard[] = docs.map((doc) => {
-          const questionCount = countMap.get(doc.id) ?? 0
-          return {
-            doc,
-            questionCount,
-            examCount: questionCount > 0 ? Math.ceil(questionCount / QUESTIONS_PER_EXAM) : 0,
-          }
-        })
+            if (countError) {
+              throw new Error(`Không đếm được câu hỏi của ${doc.code}: ${countError.message}`)
+            }
+            if (count === null) {
+              throw new Error(`Không nhận được số lượng câu hỏi của ${doc.code}.`)
+            }
+
+            return {
+              doc,
+              questionCount: count,
+              examCount: count > 0 ? Math.ceil(count / QUESTIONS_PER_EXAM) : 0,
+            }
+          }),
+        )
 
         setDocuments(cards)
         setTotalQuestions(cards.reduce((sum, c) => sum + c.questionCount, 0))
         setTotalExams(cards.reduce((sum, c) => sum + c.examCount, 0))
       } catch (err) {
         console.error('Lỗi tải dữ liệu:', err)
-        setLoadError('Đã xảy ra lỗi khi tải dữ liệu.')
+        setLoadError(
+          err instanceof Error ? err.message : 'Đã xảy ra lỗi khi tải dữ liệu.',
+        )
       }
     }
     loadDocuments()
@@ -104,6 +121,13 @@ export default function Home() {
     await supabase.auth.signOut()
     router.replace('/login')
   }
+
+  const normalizedSearchTerm = normalizeSearchText(searchTerm.trim())
+  const visibleDocuments = documents.filter(({ doc }) =>
+    [doc.code, doc.title, doc.short_title ?? ''].some((value) =>
+      normalizeSearchText(value).includes(normalizedSearchTerm),
+    ),
+  )
 
   if (checking) {
     return (
@@ -127,24 +151,34 @@ export default function Home() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.32.477 4.5 1.25m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.25" />
               </svg>
             </div>
-            <div>
-              <h1 className="text-base font-bold text-slate-900 leading-tight">Ôn Thi Mỗi Ngày</h1>
-              <p className="text-xs text-slate-400">Luật Viên chức</p>
+            <div className="min-w-0">
+              <h1 className="max-w-[118px] truncate text-sm font-bold leading-tight text-slate-900 sm:max-w-none sm:text-base">Ôn Thi Mỗi Ngày</h1>
+              <p className="hidden text-xs text-slate-500 sm:block">Web dành cho công chức, viên chức</p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <span className="text-sm text-slate-500 hidden md:block max-w-[200px] truncate">{session?.user.email}</span>
             <a
               href="/history"
-              className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:border-slate-300 transition"
+              aria-label="Lịch sử thi"
+              title="Lịch sử thi"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 sm:px-3.5"
             >
-              Lịch sử thi
+              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span className="hidden sm:inline">Lịch sử thi</span>
             </a>
             <button
               onClick={handleLogout}
-              className="rounded-lg border border-red-200 px-3.5 py-2 text-sm font-medium text-red-500 hover:bg-red-50 transition"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-2.5 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 sm:px-3.5"
             >
-              Đăng xuất
+              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6A2.25 2.25 0 005.25 5.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3-3H9m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span className="hidden sm:inline">Đăng xuất</span>
             </button>
           </div>
         </div>
@@ -159,27 +193,47 @@ export default function Home() {
               <h2 className="text-xl sm:text-2xl font-bold">Chào mừng trở lại!</h2>
               <p className="text-blue-50 text-sm mt-1.5">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-xl bg-white/15 border border-white/20 px-4 py-3 text-center min-w-[96px]">
-                <p className="text-2xl font-bold">{documents.length}</p>
-                <p className="text-[11px] text-blue-50 mt-0.5">Văn bản</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
+                <p className="text-xl font-bold sm:text-2xl">{documents.length}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Văn bản</p>
               </div>
-              <div className="rounded-xl bg-white/15 border border-white/20 px-4 py-3 text-center min-w-[96px]">
-                <p className="text-2xl font-bold">{totalQuestions}</p>
-                <p className="text-[11px] text-blue-50 mt-0.5">Câu hỏi</p>
+              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
+                <p className="text-xl font-bold sm:text-2xl">{totalQuestions}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Câu hỏi</p>
               </div>
-              <div className="rounded-xl bg-white/15 border border-white/20 px-4 py-3 text-center min-w-[96px]">
-                <p className="text-2xl font-bold">{totalExams}</p>
-                <p className="text-[11px] text-blue-50 mt-0.5">Đề thi</p>
+              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
+                <p className="text-xl font-bold sm:text-2xl">{totalExams}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Đề thi</p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Section header */}
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-lg font-semibold text-slate-800">Danh sách văn bản luật</h3>
-          <span className="text-sm text-slate-400">{documents.length} văn bản</span>
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-3 sm:justify-start">
+            <h3 className="text-lg font-semibold text-slate-800">Danh sách văn bản luật</h3>
+            <span className="shrink-0 text-xs text-slate-500 sm:text-sm">
+              {visibleDocuments.length === documents.length
+                ? `${documents.length} văn bản`
+                : `${visibleDocuments.length}/${documents.length} văn bản`}
+            </span>
+          </div>
+          {documents.length > 0 && (
+            <label className="relative block sm:w-80">
+              <span className="sr-only">Tìm văn bản theo tên hoặc mã số</span>
+              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2m1.7-5.3a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Tìm văn bản, nghị định, mã số..."
+                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+              />
+            </label>
+          )}
         </div>
 
         {loadError && (
@@ -199,60 +253,73 @@ export default function Home() {
           </div>
         )}
 
-        {/* Document cards */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {documents.map((item) => (
-            <div
-              key={item.doc.id}
-              className="group bg-white rounded-2xl border border-slate-200/70 shadow-sm hover:shadow-lg hover:border-blue-200 hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden"
+        {documents.length > 0 && visibleDocuments.length === 0 && (
+          <div className="rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center shadow-sm">
+            <p className="font-semibold text-slate-800">Không tìm thấy văn bản phù hợp</p>
+            <p className="mt-1 text-sm text-slate-500">Thử nhập tên khác hoặc mã số văn bản.</p>
+            <button
+              onClick={() => setSearchTerm('')}
+              className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-800 transition hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
             >
-              <div className="h-1 bg-gradient-to-r from-blue-500 via-cyan-400 to-blue-600" />
-              <div className="p-5 flex-1">
-                <div className="flex items-start gap-3 mb-4">
-                  <div className="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-sm shadow-blue-200">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
+              Xóa tìm kiếm
+            </button>
+          </div>
+        )}
+
+        {visibleDocuments.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleDocuments.map((item, index) => (
+              <div
+                key={item.doc.id}
+                className={`group bg-white rounded-2xl border shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden ${DOCUMENT_CARD_BORDER_COLORS[index % DOCUMENT_CARD_BORDER_COLORS.length]}`}
+              >
+                <div className="p-5 flex-1">
+                  <div className="flex items-start gap-3 mb-4">
+                    <div className="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-sm shadow-blue-200">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="inline-block text-[11px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 rounded-md px-2 py-0.5 mb-1.5">
+                        {item.doc.code}
+                      </span>
+                      <h4 className="break-words text-sm font-semibold leading-snug text-slate-800">
+                        {item.doc.short_title || item.doc.title}
+                      </h4>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <span className="inline-block text-[11px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 rounded-md px-2 py-0.5 mb-1.5">
-                      {item.doc.code}
-                    </span>
-                    <h4 className="text-sm font-semibold text-slate-800 leading-snug line-clamp-2">
-                      {item.doc.short_title || item.doc.title}
-                    </h4>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 text-center">
+                      <p className="text-lg font-bold text-slate-800">{item.questionCount}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
+                    </div>
+                    <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2.5 text-center">
+                      <p className="text-lg font-bold text-blue-600">{item.examCount}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 text-center">
-                    <p className="text-lg font-bold text-slate-800">{item.questionCount}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
-                  </div>
-                  <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2.5 text-center">
-                    <p className="text-lg font-bold text-blue-600">{item.examCount}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
-                  </div>
+                <div className="px-5 pb-5">
+                  <a
+                    href={`/exam/${item.doc.id}`}
+                    className="block w-full rounded-xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-200 hover:shadow-md hover:opacity-95 transition text-center"
+                  >
+                    Bắt đầu ôn tập
+                  </a>
                 </div>
               </div>
-
-              <div className="px-5 pb-5">
-                <a
-                  href={`/exam/${item.doc.id}`}
-                  className="block w-full rounded-xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-200 hover:shadow-md hover:opacity-95 transition text-center"
-                >
-                  Bắt đầu ôn tập
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </main>
 
       {/* Footer */}
       <footer className="border-t border-slate-200/70 bg-white py-6">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 text-center">
-          <p className="text-xs text-slate-400">Ôn Thi Mỗi Ngày © 2026 — Ôn tập Luật Viên chức</p>
+          <p className="text-xs text-slate-400">Ôn Thi Mỗi Ngày © 2026 — Ôn tập Luật, Nghị định, Thông tư</p>
         </div>
       </footer>
     </div>

@@ -1,0 +1,9 @@
+npm.cmd run dev
+
+
+Anh muốn thêm
+- góp ý, yêu cầu
+- Tạo báo cáo cho người dùng khi thấy câu sai
+- Kiểm tra giao diện của 
+Bỏ viền xanh trên cùng của các ô chứa văn bản luật. Thay vào đó giao diện màu đường viền mỏng nhẹ các ô luật có các màu đặc trưng khác nhau
+Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ "Quay lại" và "Câu trước", "Câu sau"
