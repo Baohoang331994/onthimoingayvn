@@ -42,6 +42,12 @@ export default function Home() {
   const [totalExams, setTotalExams] = useState(0)
   const [loadError, setLoadError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
+  const [requestType, setRequestType] = useState<'feedback' | 'exam_request'>('feedback')
+  const [requestLawId, setRequestLawId] = useState('')
+  const [requestMessage, setRequestMessage] = useState('')
+  const [requestError, setRequestError] = useState('')
+  const [requestSent, setRequestSent] = useState(false)
+  const [sendingRequest, setSendingRequest] = useState(false)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -120,6 +126,43 @@ export default function Home() {
   const handleLogout = async () => {
     await supabase.auth.signOut()
     router.replace('/login')
+  }
+
+  const handleRequestSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setRequestError('')
+    setRequestSent(false)
+
+    const message = requestMessage.trim()
+    if (!session || message.length < 10) {
+      setRequestError('Vui lòng nhập nội dung ít nhất 10 kí tự.')
+      return
+    }
+
+    setSendingRequest(true)
+    try {
+      const { error } = await supabase.from('user_requests').insert({
+        user_id: session.user.id,
+        request_type: requestType,
+        law_document_id: requestLawId || null,
+        message,
+      })
+
+      if (error) throw error
+
+      setRequestSent(true)
+      setRequestMessage('')
+      setRequestLawId('')
+    } catch (err) {
+      console.error('Lỗi gửi yêu cầu:', err)
+      setRequestError(
+        err instanceof Error
+          ? `Không gửi được yêu cầu: ${err.message}`
+          : 'Đã xảy ra lỗi khi gửi yêu cầu.',
+      )
+    } finally {
+      setSendingRequest(false)
+    }
   }
 
   const normalizedSearchTerm = normalizeSearchText(searchTerm.trim())
@@ -314,6 +357,85 @@ export default function Home() {
             ))}
           </div>
         )}
+
+        <section className="mt-10 rounded-2xl border border-teal-100 bg-gradient-to-br from-teal-50/80 via-white to-emerald-50/70 p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h3 className="text-lg font-semibold text-slate-800">Gửi phản ánh hoặc yêu cầu</h3>
+            <p className="mt-1 text-sm text-slate-600">
+              Góp ý nội dung hoặc đề xuất tạo thêm đề thi. Yêu cầu sẽ được lưu để quản trị viên xem xét.
+            </p>
+          </div>
+
+          {requestSent && (
+            <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              Đã gửi yêu cầu thành công. Cảm ơn bạn đã đóng góp!
+            </p>
+          )}
+          {requestError && (
+            <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {requestError}
+            </p>
+          )}
+
+          <form onSubmit={handleRequestSubmit} className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-medium text-slate-700">
+              Loại yêu cầu
+              <select
+                value={requestType}
+                onChange={(event) =>
+                  setRequestType(event.target.value === 'exam_request' ? 'exam_request' : 'feedback')
+                }
+                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-slate-800 outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+              >
+                <option value="feedback">Phản ánh / góp ý</option>
+                <option value="exam_request">Yêu cầu tạo thêm đề</option>
+              </select>
+            </label>
+
+            <label className="block text-sm font-medium text-slate-700">
+              Văn bản liên quan (không bắt buộc)
+              <select
+                value={requestLawId}
+                onChange={(event) => setRequestLawId(event.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-slate-800 outline-none transition focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+              >
+                <option value="">Không chọn văn bản</option>
+                {documents.map(({ doc }) => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.code} — {doc.short_title || doc.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+              Nội dung
+              <textarea
+                required
+                minLength={10}
+                maxLength={3000}
+                rows={4}
+                value={requestMessage}
+                onChange={(event) => setRequestMessage(event.target.value)}
+                placeholder="Mô tả phản ánh hoặc đề thi bạn muốn được bổ sung..."
+                className="mt-1.5 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 focus:ring-2 focus:ring-teal-100"
+              />
+              <span className="mt-1 block text-right text-xs font-normal text-slate-500">
+                {requestMessage.length}/3000
+              </span>
+            </label>
+
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                disabled={sendingRequest}
+                className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {sendingRequest ? 'Đang gửi...' : 'Gửi yêu cầu'}
+              </button>
+            </div>
+          </form>
+        </section>
       </main>
 
       {/* Footer */}

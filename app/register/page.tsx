@@ -86,8 +86,8 @@ function RegisterForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600 px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100 px-4">
+      <div className="w-full max-w-md rounded-2xl border border-white/80 bg-white/95 p-8 shadow-xl shadow-emerald-900/5">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-bold text-gray-800">Đăng kí</h1>
           <p className="text-gray-500 mt-2">Ôn Thi Mỗi Ngày</p>
@@ -96,7 +96,7 @@ function RegisterForm() {
         {success ? (
           <div className="rounded-lg bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3">
             Đăng kí thành công! Vui lòng kiểm tra email để xác nhận tài khoản, sau đó{' '}
-            <Link href="/login" className="font-medium text-blue-600 hover:underline">
+            <Link href="/login" className="font-medium text-teal-700 hover:underline">
               đăng nhập
             </Link>
             .
@@ -120,7 +120,7 @@ function RegisterForm() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
                 />
               </div>
 
@@ -135,7 +135,7 @@ function RegisterForm() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 pr-11 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 pr-11 text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
                   />
                   <button
                     type="button"
@@ -167,7 +167,7 @@ function RegisterForm() {
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
                 />
               </div>
 
@@ -202,7 +202,7 @@ function RegisterForm() {
                     inputMode="numeric"
                     value={captchaAnswer}
                     onChange={(e) => setCaptchaAnswer(e.target.value)}
-                    className="w-24 rounded-lg border border-gray-300 px-3 py-2.5 text-center text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-24 rounded-lg border border-gray-300 px-3 py-2.5 text-center text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
                   />
                 </div>
               </div>
@@ -210,7 +210,7 @@ function RegisterForm() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-2.5 font-semibold text-white hover:opacity-90 transition disabled:opacity-60"
+                className="w-full rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 py-2.5 font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-700 hover:to-teal-800 disabled:opacity-60"
               >
                 {loading ? 'Đang tạo tài khoản...' : 'Đăng kí'}
               </button>
@@ -218,7 +218,7 @@ function RegisterForm() {
 
             <p className="mt-6 text-center text-sm text-gray-500">
               Đã có tài khoản?{' '}
-              <Link href="/login" className="font-medium text-blue-600 hover:underline">
+              <Link href="/login" className="font-medium text-teal-700 hover:underline">
                 Đăng nhập
               </Link>
             </p>
@@ -233,8 +233,8 @@ export default function RegisterPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
-          <span className="text-sm text-white">Đang tải...</span>
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100">
+          <span className="text-sm text-teal-800">Đang tải...</span>
         </div>
       }
     >

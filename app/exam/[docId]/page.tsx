@@ -289,10 +289,10 @@ function ExamContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
-          <p className="text-white text-sm">Đang tải câu hỏi...</p>
+          <div className="w-8 h-8 border-[3px] border-teal-200 border-t-teal-700 rounded-full animate-spin" />
+          <p className="text-teal-800 text-sm">Đang tải câu hỏi...</p>
         </div>
       </div>
     )
@@ -304,7 +304,7 @@ function ExamContent() {
       <div className="min-h-screen bg-gray-50">
         <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
           <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <button onClick={() => router.push('/')} className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 text-sky-700 hover:border-sky-300 hover:bg-sky-100 transition">
+            <button onClick={() => router.push('/')} className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-2 text-teal-800 hover:border-teal-300 hover:bg-teal-100 transition">
               <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
@@ -330,25 +330,25 @@ function ExamContent() {
                         key={exam.index}
                         onClick={() => setSelection({ type: 'exam', index: exam.index })}
                         className={`rounded-xl border-2 p-4 text-left transition ${
-                          isSel ? 'border-blue-500 bg-blue-50 shadow-sm' : 'border-gray-200 hover:border-gray-300'
+                          isSel ? 'border-teal-500 bg-teal-50 shadow-sm' : 'border-gray-200 hover:border-teal-200'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-2">
                           <div className="flex items-center gap-2">
-                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSel ? 'bg-blue-500' : 'bg-gray-100'}`}>
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSel ? 'bg-teal-600' : 'bg-gray-100'}`}>
                               <span className={`text-sm font-bold ${isSel ? 'text-white' : 'text-gray-500'}`}>{exam.index + 1}</span>
                             </div>
                             <h3 className="font-semibold text-gray-900 text-sm">Đề {exam.index + 1}</h3>
                           </div>
                           {isSel && (
-                            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                             </svg>
                           )}
                         </div>
                         <p className="text-xs text-gray-500">Câu {exam.startQuestion}–{exam.endQuestion}</p>
                         {exam.isPartial && (
-                          <p className="text-xs text-blue-500 mt-1">+ {QUESTIONS_PER_EXAM - exam.baseCount} câu ngẫu nhiên</p>
+                          <p className="text-xs text-teal-700 mt-1">+ {QUESTIONS_PER_EXAM - exam.baseCount} câu ngẫu nhiên</p>
                         )}
                       </button>
                     )
@@ -359,11 +359,11 @@ function ExamContent() {
                 <button
                   onClick={() => setSelection({ type: 'random' })}
                   className={`w-full rounded-xl border-2 p-5 text-left transition mb-8 ${
-                    selection?.type === 'random' ? 'border-blue-500 bg-blue-50 shadow-sm' : 'border-gray-200 hover:border-gray-300'
+                    selection?.type === 'random' ? 'border-teal-500 bg-teal-50 shadow-sm' : 'border-gray-200 hover:border-teal-200'
                   }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center ${selection?.type === 'random' ? 'bg-blue-500' : 'bg-gray-100'}`}>
+                    <div className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center ${selection?.type === 'random' ? 'bg-teal-600' : 'bg-gray-100'}`}>
                       <svg xmlns="http://www.w3.org/2000/svg" className={`w-5 h-5 ${selection?.type === 'random' ? 'text-white' : 'text-gray-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                       </svg>
@@ -383,11 +383,11 @@ function ExamContent() {
                 <p className="text-xs text-gray-500 mt-1">Tổng câu hỏi</p>
               </div>
               <div className="rounded-lg bg-gray-50 border border-gray-100 p-4 text-center">
-                <p className="text-2xl font-bold text-blue-600">{questionsPerRun}</p>
+                <p className="text-2xl font-bold text-teal-700">{questionsPerRun}</p>
                 <p className="text-xs text-gray-500 mt-1">Số câu làm bài</p>
               </div>
               <div className="rounded-lg bg-gray-50 border border-gray-100 p-4 text-center">
-                <p className="text-2xl font-bold text-cyan-600">{questionsPerRun} phút</p>
+                <p className="text-2xl font-bold text-teal-700">{questionsPerRun} phút</p>
                 <p className="text-xs text-gray-500 mt-1">Thời gian</p>
               </div>
             </div>
@@ -404,7 +404,7 @@ function ExamContent() {
               <button
                 onClick={startExam}
                 disabled={!selection}
-                className="w-full rounded-xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-3.5 text-base font-semibold text-white hover:opacity-90 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 py-3.5 text-base font-semibold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Bắt đầu làm bài
               </button>
@@ -437,21 +437,21 @@ function ExamContent() {
             </span>
             <button
               onClick={handleSubmit}
-              className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition"
+              className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:from-emerald-700 hover:to-teal-800"
             >
               Nộp bài
             </button>
           </div>
           {/* Thanh tiến trình */}
           <div className="h-1 bg-gray-100">
-            <div className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 transition-all duration-300" style={{ width: `${progress}%` }} />
+            <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300" style={{ width: `${progress}%` }} />
           </div>
         </div>
 
         {/* Câu hỏi */}
         <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8">
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6">
-            <p className="text-xs font-semibold text-blue-600 mb-3">Câu {currentIndex + 1}</p>
+            <p className="text-xs font-semibold text-teal-700 mb-3">Câu {currentIndex + 1}</p>
             <h2 className="text-base font-medium text-gray-900 leading-relaxed mb-6">{q.question_text}</h2>
 
             <div className="space-y-3">
@@ -464,12 +464,12 @@ function ExamContent() {
                     onClick={() => selectAnswer(q.id, letter)}
                     className={`w-full flex items-start gap-3 rounded-xl border-2 p-4 text-left transition ${
                       isSelected
-                        ? 'border-blue-500 bg-blue-50'
+                        ? 'border-teal-500 bg-teal-50'
                         : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                     }`}
                   >
                     <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-sm font-bold ${
-                      isSelected ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-600'
+                      isSelected ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-600'
                     }`}>
                       {letter}
                     </span>
@@ -493,14 +493,14 @@ function ExamContent() {
             {currentIndex < examQuestions.length - 1 ? (
               <button
                 onClick={() => setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1))}
-                className="rounded-lg border border-cyan-200 bg-cyan-50/70 px-5 py-2.5 text-sm font-medium text-cyan-800 hover:border-cyan-300 hover:bg-cyan-100 transition"
+                className="rounded-lg border border-teal-200 bg-teal-50 px-5 py-2.5 text-sm font-medium text-teal-800 hover:border-teal-300 hover:bg-teal-100 transition"
               >
                 Câu sau →
               </button>
             ) : (
               <button
                 onClick={handleSubmit}
-                className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90 transition"
+                className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:from-emerald-700 hover:to-teal-800"
               >
                 Nộp bài
               </button>
@@ -528,13 +528,13 @@ function ExamContent() {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center mb-8">
           {saving && (
             <div className="flex items-center justify-center gap-2 mb-4">
-              <div className="w-4 h-4 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-teal-200 border-t-teal-700 rounded-full animate-spin" />
               <span className="text-sm text-gray-500">Đang lưu kết quả...</span>
             </div>
           )}
           <div className="text-5xl mb-3">{scorePercent >= 80 ? '🎉' : scorePercent >= 60 ? '👍' : '💪'}</div>
           <h2 className="text-3xl font-bold text-gray-900 mb-1">{correctCount}/{examQuestions.length}</h2>
-          <p className="text-lg font-semibold text-blue-600 mb-4">Đạt {scorePercent}%</p>
+          <p className="text-lg font-semibold text-teal-700 mb-4">Đạt {scorePercent}%</p>
           <div className="flex items-center justify-center gap-6 text-sm text-gray-500">
             <span>⏱ {formatTime(totalTimeUsed)}</span>
             <span className="text-green-600">✓ {correctCount} đúng</span>
@@ -544,7 +544,7 @@ function ExamContent() {
           <div className="flex items-center justify-center gap-3 mt-6">
             <button
               onClick={() => { setPhase('setup'); setSelection(null); setAnswers(new Map()); setCurrentIndex(0); setSubmitted(false); setEndTime(0) }}
-              className="rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:opacity-90 transition"
+              className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-6 py-2.5 text-sm font-semibold text-white transition hover:from-emerald-700 hover:to-teal-800"
             >
               Làm lại
             </button>
@@ -601,9 +601,9 @@ function ExamContent() {
 
                 {/* Giải thích từ cơ sở dữ liệu */}
                 {q.explanation && (
-                  <div className="ml-10 rounded-lg bg-blue-50 border border-blue-100 px-4 py-3">
-                    <p className="text-xs font-semibold text-blue-600 mb-1">💡 Giải thích</p>
-                    <p className="text-sm text-blue-800 leading-relaxed">{q.explanation}</p>
+                  <div className="ml-10 rounded-lg bg-teal-50 border border-teal-100 px-4 py-3">
+                    <p className="text-xs font-semibold text-teal-700 mb-1">💡 Giải thích</p>
+                    <p className="text-sm text-teal-900 leading-relaxed">{q.explanation}</p>
                   </div>
                 )}
               </div>
@@ -619,10 +619,10 @@ export default function ExamPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100">
           <div className="flex flex-col items-center gap-3">
-            <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
-            <p className="text-white text-sm">Đang tải...</p>
+            <div className="w-8 h-8 border-[3px] border-teal-200 border-t-teal-700 rounded-full animate-spin" />
+            <p className="text-teal-800 text-sm">Đang tải...</p>
           </div>
         </div>
       }

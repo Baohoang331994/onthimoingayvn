@@ -31,8 +31,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600 px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100 px-4">
+      <div className="w-full max-w-md rounded-2xl border border-white/80 bg-white/95 p-8 shadow-xl shadow-emerald-900/5">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-bold text-gray-800">Đăng nhập</h1>
           <p className="text-gray-500 mt-2">Ôn Thi Mỗi Ngày</p>
@@ -55,7 +55,7 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
             />
           </div>
 
@@ -70,7 +70,7 @@ export default function LoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 pr-11 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 pr-11 text-gray-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
               />
               <button
                 type="button"
@@ -95,7 +95,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-2.5 font-semibold text-white hover:opacity-90 transition disabled:opacity-60"
+          className="w-full rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 py-2.5 font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-700 hover:to-teal-800 disabled:opacity-60"
           >
             {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
@@ -103,7 +103,7 @@ export default function LoginPage() {
 
         <p className="mt-6 text-center text-sm text-gray-500">
           Chưa có tài khoản?{' '}
-          <Link href="/register" className="font-medium text-blue-600 hover:underline">
+          <Link href="/register" className="font-medium text-teal-700 hover:underline">
             Đăng kí
           </Link>
         </p>
