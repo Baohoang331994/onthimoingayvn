@@ -7,3 +7,13 @@ Anh muốn thêm
 - Kiểm tra giao diện của 
 Bỏ viền xanh trên cùng của các ô chứa văn bản luật. Thay vào đó giao diện màu đường viền mỏng nhẹ các ô luật có các màu đặc trưng khác nhau
 Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ "Quay lại" và "Câu trước", "Câu sau"
+
+ cập nhập lại web:
+ Vì vậy những lần sau bạn chỉ cần:
+
+Shell
+git add .
+git commit -m "Mô tả cập nhật"
+git push
+hoặc
+git push -u origin main

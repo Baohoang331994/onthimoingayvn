@@ -7,9 +7,9 @@ import { supabase } from '../lib/supabase'
 
 const QUESTIONS_PER_EXAM = 50
 const DOCUMENT_CARD_BORDER_COLORS = [
-  'border-sky-200/80 hover:border-sky-300',
-  'border-cyan-200/80 hover:border-cyan-300',
+  'border-emerald-200/80 hover:border-emerald-300',
   'border-teal-200/80 hover:border-teal-300',
+  'border-amber-200/80 hover:border-amber-300',
 ] as const
 
 function normalizeSearchText(value: string) {
@@ -131,10 +131,10 @@ export default function Home() {
 
   if (checking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-teal-50">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
-          <p className="text-white text-sm">Đang kiểm tra đăng nhập...</p>
+          <div className="w-8 h-8 border-[3px] border-emerald-100 border-t-emerald-600 rounded-full animate-spin" />
+          <p className="text-slate-600 text-sm">Đang kiểm tra đăng nhập...</p>
         </div>
       </div>
     )
@@ -146,7 +146,7 @@ export default function Home() {
       <nav className="sticky top-0 z-50 bg-white/85 backdrop-blur-md border-b border-slate-200/70">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 via-cyan-500 to-blue-600 flex items-center justify-center shadow-sm shadow-blue-200">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm shadow-emerald-200">
               <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.32.477 4.5 1.25m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.25" />
               </svg>
@@ -162,7 +162,7 @@ export default function Home() {
               href="/history"
               aria-label="Lịch sử thi"
               title="Lịch sử thi"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 sm:px-3.5"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:px-3.5"
             >
               <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -187,24 +187,24 @@ export default function Home() {
       {/* Main */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
         {/* Hero + stats */}
-        <section className="rounded-2xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 shadow-lg shadow-blue-200/60 p-6 sm:p-8 mb-8 text-white">
+        <section className="mb-8 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-5 shadow-sm sm:p-7">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
             <div>
-              <h2 className="text-xl sm:text-2xl font-bold">Chào mừng trở lại!</h2>
-              <p className="text-blue-50 text-sm mt-1.5">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
+              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Chào mừng trở lại!</h2>
+              <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
             </div>
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
-                <p className="text-xl font-bold sm:text-2xl">{documents.length}</p>
-                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Văn bản</p>
+              <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
+                <p className="text-xl font-bold text-slate-900 sm:text-2xl">{documents.length}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-500 sm:text-[11px]">Văn bản</p>
               </div>
-              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
-                <p className="text-xl font-bold sm:text-2xl">{totalQuestions}</p>
-                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Câu hỏi</p>
+              <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
+                <p className="text-xl font-bold text-slate-900 sm:text-2xl">{totalQuestions}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-500 sm:text-[11px]">Câu hỏi</p>
               </div>
-              <div className="min-w-0 rounded-xl border border-white/20 bg-white/15 px-2 py-2.5 text-center sm:px-4 sm:py-3">
-                <p className="text-xl font-bold sm:text-2xl">{totalExams}</p>
-                <p className="mt-0.5 text-[10px] leading-tight text-blue-50 sm:text-[11px]">Đề thi</p>
+              <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
+                <p className="text-xl font-bold text-slate-900 sm:text-2xl">{totalExams}</p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-500 sm:text-[11px]">Đề thi</p>
               </div>
             </div>
           </div>
@@ -230,7 +230,7 @@ export default function Home() {
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
                 placeholder="Tìm văn bản, nghị định, mã số..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
               />
             </label>
           )}
@@ -259,7 +259,7 @@ export default function Home() {
             <p className="mt-1 text-sm text-slate-500">Thử nhập tên khác hoặc mã số văn bản.</p>
             <button
               onClick={() => setSearchTerm('')}
-              className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-800 transition hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+              className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
             >
               Xóa tìm kiếm
             </button>
@@ -275,13 +275,13 @@ export default function Home() {
               >
                 <div className="p-5 flex-1">
                   <div className="flex items-start gap-3 mb-4">
-                    <div className="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-sm shadow-blue-200">
+                    <div className="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm shadow-emerald-200">
                       <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>
                     </div>
                     <div className="min-w-0">
-                      <span className="inline-block text-[11px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 rounded-md px-2 py-0.5 mb-1.5">
+                      <span className="mb-1.5 inline-block rounded-md border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                         {item.doc.code}
                       </span>
                       <h4 className="break-words text-sm font-semibold leading-snug text-slate-800">
@@ -295,8 +295,8 @@ export default function Home() {
                       <p className="text-lg font-bold text-slate-800">{item.questionCount}</p>
                       <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
                     </div>
-                    <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2.5 text-center">
-                      <p className="text-lg font-bold text-blue-600">{item.examCount}</p>
+                    <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2.5 text-center">
+                      <p className="text-lg font-bold text-teal-700">{item.examCount}</p>
                       <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
                     </div>
                   </div>
@@ -305,7 +305,7 @@ export default function Home() {
                 <div className="px-5 pb-5">
                   <a
                     href={`/exam/${item.doc.id}`}
-                    className="block w-full rounded-xl bg-gradient-to-r from-blue-500 via-cyan-500 to-blue-600 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-200 hover:shadow-md hover:opacity-95 transition text-center"
+                    className="block w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-center text-sm font-semibold text-white shadow-sm shadow-emerald-200 transition hover:from-emerald-700 hover:to-teal-700 hover:shadow-md"
                   >
                     Bắt đầu ôn tập
                   </a>
