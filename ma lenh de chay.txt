@@ -13,7 +13,7 @@ Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ 
 
 Shell
 git add .
-git commit -m "Cập nhập lại giao diện ngày 30/11"
+git commit -m "Thêm chức năng tạo yêu cầu"
 git push
 hoặc
 git push -u origin main

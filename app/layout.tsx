@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Ôn Thi Mỗi Ngày",
-  description: "Nền tảng ôn tập trắc nghiệm Luật Viên chức",
+  description: "Nền tảng ôn tập trắc nghiệm Luật, Nghị định, Thông tư",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

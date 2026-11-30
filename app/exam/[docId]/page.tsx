@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useState, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../../../lib/supabase'
@@ -80,6 +80,10 @@ function ExamContent() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const remainingTimeRef = useRef(0)
+  const hasSubmittedRef = useRef(false)
+  const submitRef = useRef<() => void>(() => {})
 
   // Auth
   const [session, setSession] = useState<Session | null>(null)
@@ -165,17 +169,9 @@ function ExamContent() {
   useEffect(() => {
     if (phase !== 'exam') return
     timerRef.current = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Hết giờ: tự nộp bài
-          if (timerRef.current) clearInterval(timerRef.current)
-          setEndTime(Date.now())
-          setSubmitted(true)
-          setPhase('result')
-          return 0
-        }
-        return prev - 1
-      })
+      remainingTimeRef.current = Math.max(remainingTimeRef.current - 1, 0)
+      setTimeLeft(remainingTimeRef.current)
+      if (remainingTimeRef.current === 0) submitRef.current()
     }, 1000)
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
@@ -208,24 +204,38 @@ function ExamContent() {
     setExamQuestions(selected)
     setAnswers(new Map())
     setCurrentIndex(0)
-    setTimeLeft(selected.length * TIME_PER_QUESTION)
+    remainingTimeRef.current = selected.length * TIME_PER_QUESTION
+    setTimeLeft(remainingTimeRef.current)
     setStartTime(Date.now())
     setEndTime(0)
     setSubmitted(false)
+    hasSubmittedRef.current = false
+    setSaveError('')
     setPhase('exam')
   }
 
   // Nộp bài + lưu kết quả vào DB
-  const handleSubmit = async () => {
+  const handleSubmit = useCallback(async () => {
+    if (hasSubmittedRef.current) return
+    hasSubmittedRef.current = true
     if (timerRef.current) clearInterval(timerRef.current)
     const now = Date.now()
     setEndTime(now)
     setSubmitted(true)
     setPhase('result')
+    setSaveError('')
 
     // Lưu kết quả vào Supabase
-    if (!session || !docId || examQuestions.length === 0) return
+    if (!session) {
+      setSaveError('Phiên đăng nhập không còn hoạt động. Kết quả chưa được lưu vào lịch sử.')
+      return
+    }
+    if (!docId || examQuestions.length === 0) {
+      setSaveError('Không thể lưu bài thi do thiếu dữ liệu. Kết quả chỉ còn trên màn hình này.')
+      return
+    }
     setSaving(true)
+    let sessionSaved = false
     try {
       const correct = examQuestions.filter((q) => answers.get(q.id) === q.correct_answer).length
       const wrong = examQuestions.filter((q) => answers.has(q.id) && answers.get(q.id) !== q.correct_answer).length
@@ -248,21 +258,33 @@ function ExamContent() {
         .select('id')
         .single()
 
-      if (!sessionErr && sessionRow) {
-        const answerRows = examQuestions.map((q) => ({
-          session_id: sessionRow.id,
-          question_id: q.id,
-          selected_answer: answers.get(q.id) || null,
-          is_correct: answers.get(q.id) === q.correct_answer,
-        }))
-        await supabase.from('exam_answers').insert(answerRows)
-      }
+      if (sessionErr) throw sessionErr
+      if (!sessionRow) throw new Error('Không nhận được mã bài thi đã lưu.')
+      sessionSaved = true
+
+      const answerRows = examQuestions.map((q) => ({
+        session_id: sessionRow.id,
+        question_id: q.id,
+        selected_answer: answers.get(q.id) || null,
+        is_correct: answers.get(q.id) === q.correct_answer,
+      }))
+      const { error: answersError } = await supabase.from('exam_answers').insert(answerRows)
+      if (answersError) throw answersError
     } catch (err) {
       console.error('Lỗi lưu kết quả:', err)
+      setSaveError(
+        sessionSaved
+          ? 'Điểm đã được lưu, nhưng không lưu được chi tiết câu trả lời.'
+          : 'Không lưu được kết quả vào lịch sử. Kết quả hiện chỉ còn trên màn hình này.',
+      )
     } finally {
       setSaving(false)
     }
-  }
+  }, [answers, docId, examQuestions, session, startTime])
+
+  useEffect(() => {
+    submitRef.current = () => { void handleSubmit() }
+  }, [handleSubmit])
 
   const selectAnswer = (questionId: number, answer: string) => {
     setAnswers((prev) => {
@@ -531,6 +553,11 @@ function ExamContent() {
               <div className="w-4 h-4 border-2 border-teal-200 border-t-teal-700 rounded-full animate-spin" />
               <span className="text-sm text-gray-500">Đang lưu kết quả...</span>
             </div>
+          )}
+          {saveError && (
+            <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              {saveError}
+            </p>
           )}
           <div className="text-5xl mb-3">{scorePercent >= 80 ? '🎉' : scorePercent >= 60 ? '👍' : '💪'}</div>
           <h2 className="text-3xl font-bold text-gray-900 mb-1">{correctCount}/{examQuestions.length}</h2>

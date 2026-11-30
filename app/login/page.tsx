@@ -18,16 +18,22 @@ export default function LoginPage() {
     setError('')
     setLoading(true)
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
 
-    if (error) {
-      setError('Email hoặc mật khẩu không đúng')
+      if (error) {
+        setError('Email hoặc mật khẩu không đúng')
+        return
+      }
+
+      router.push('/')
+      router.refresh()
+    } catch (err) {
+      console.error('Lỗi đăng nhập:', err)
+      setError('Không thể kết nối để đăng nhập. Vui lòng thử lại.')
+    } finally {
       setLoading(false)
-      return
     }
-
-    router.push('/')
-    router.refresh()
   }
 
   return (
@@ -39,7 +45,7 @@ export default function LoginPage() {
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3">
+          <div role="alert" className="mb-4 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3">
             {error}
           </div>
         )}
