@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
@@ -11,6 +11,11 @@ const DOCUMENT_CARD_BORDER_COLORS = [
   'border-teal-200/80 hover:border-teal-300',
   'border-amber-200/80 hover:border-amber-300',
 ] as const
+const LEADERBOARD_RANKS = [
+  { medal: '🥇', label: 'Hạng nhất', nameClass: 'leaderboard-name-gold', rowClass: 'border-amber-200 bg-amber-50/80' },
+  { medal: '🥈', label: 'Hạng nhì', nameClass: 'leaderboard-name-silver', rowClass: 'border-slate-200 bg-slate-50/80' },
+  { medal: '🥉', label: 'Hạng ba', nameClass: 'leaderboard-name-bronze', rowClass: 'border-orange-200 bg-orange-50/80' },
+] as const
 
 function normalizeSearchText(value: string) {
   return value
@@ -18,6 +23,14 @@ function normalizeSearchText(value: string) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
+}
+
+function splitGraphemes(value: string) {
+  if (typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter('vi', { granularity: 'grapheme' })
+    return Array.from(segmenter.segment(value), ({ segment }) => segment)
+  }
+  return Array.from(value.normalize('NFC'))
 }
 
 type LawDocument = {
@@ -33,6 +46,70 @@ type DocumentCard = {
   examCount: number
 }
 
+type LeaderboardEntry = {
+  id: string
+  name: string
+  averageScore: number
+}
+
+type Announcement = {
+  id: string
+  title: string
+  message: string
+  target_user_id: string | null
+}
+
+function AnnouncementMessage({ message }: { message: string }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const measurementRef = useRef<HTMLSpanElement>(null)
+  const [shouldScroll, setShouldScroll] = useState(false)
+
+  useEffect(() => {
+    const container = containerRef.current
+    const measurement = measurementRef.current
+    if (!container || !measurement) return
+
+    const updateOverflow = () => {
+      const nextShouldScroll = measurement.scrollWidth > container.clientWidth + 1
+      setShouldScroll((current) => current === nextShouldScroll ? current : nextShouldScroll)
+    }
+
+    updateOverflow()
+    const observer = new ResizeObserver(updateOverflow)
+    observer.observe(container)
+    observer.observe(measurement)
+    return () => observer.disconnect()
+  }, [message])
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative mt-1 min-w-0 text-sm leading-relaxed text-sky-900 ${
+        shouldScroll ? 'notice-marquee-container overflow-hidden' : ''
+      }`}
+    >
+      {shouldScroll ? (
+        <>
+          <div className="notice-marquee-track inline-flex w-max">
+            <span className="shrink-0 whitespace-nowrap pr-16">{message}</span>
+            <span aria-hidden="true" className="shrink-0 whitespace-nowrap pr-16">{message}</span>
+          </div>
+          <span className="sr-only">{message}</span>
+        </>
+      ) : (
+        <p className="whitespace-pre-line">{message}</p>
+      )}
+      <span
+        ref={measurementRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 invisible whitespace-nowrap"
+      >
+        {message}
+      </span>
+    </div>
+  )
+}
+
 export default function Home() {
   const router = useRouter()
   const [session, setSession] = useState<Session | null>(null)
@@ -40,6 +117,12 @@ export default function Home() {
   const [documents, setDocuments] = useState<DocumentCard[]>([])
   const [totalQuestions, setTotalQuestions] = useState(0)
   const [totalExams, setTotalExams] = useState(0)
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true)
+  const [leaderboardError, setLeaderboardError] = useState('')
+  const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true)
+  const [announcementsError, setAnnouncementsError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [requestType, setRequestType] = useState<'feedback' | 'exam_request'>('feedback')
@@ -122,6 +205,82 @@ export default function Home() {
     }
     loadDocuments()
   }, [checking])
+
+  useEffect(() => {
+    if (!session) return
+
+    let active = true
+    const loadLeaderboard = async () => {
+      setLeaderboardLoading(true)
+      setLeaderboardError('')
+      try {
+        const { data, error } = await supabase.rpc('get_top_exam_leaderboard')
+        if (error) throw error
+
+        const entries: LeaderboardEntry[] = (data ?? [])
+          .map((entry: { user_id: string; display_name: string; average_score: number | string }) => ({
+            id: entry.user_id,
+            name: entry.display_name,
+            averageScore: Number(entry.average_score),
+          }))
+          .filter((entry: LeaderboardEntry) => Number.isFinite(entry.averageScore))
+
+        if (active) setLeaderboard(entries)
+      } catch (err) {
+        console.error('Lỗi tải bảng xếp hạng:', err)
+        if (active) {
+          setLeaderboardError(
+            err instanceof Error
+              ? `Không tải được bảng xếp hạng: ${err.message}`
+              : 'Đã xảy ra lỗi khi tải bảng xếp hạng.',
+          )
+        }
+      } finally {
+        if (active) setLeaderboardLoading(false)
+      }
+    }
+
+    loadLeaderboard()
+    return () => {
+      active = false
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (!session) return
+
+    let active = true
+    const loadAnnouncements = async () => {
+      setAnnouncementsLoading(true)
+      setAnnouncementsError('')
+      try {
+        const { data, error } = await supabase
+          .from('announcements')
+          .select('id, title, message, target_user_id')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+
+        if (error) throw error
+        if (active) setAnnouncements((data ?? []) as Announcement[])
+      } catch (err) {
+        console.error('Lỗi tải thông báo:', err)
+        if (active) {
+          setAnnouncementsError(
+            err instanceof Error
+              ? `Không tải được thông báo: ${err.message}`
+              : 'Đã xảy ra lỗi khi tải thông báo.',
+          )
+        }
+      } finally {
+        if (active) setAnnouncementsLoading(false)
+      }
+    }
+
+    loadAnnouncements()
+    return () => {
+      active = false
+    }
+  }, [session])
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -227,14 +386,87 @@ export default function Home() {
         </div>
       </nav>
 
+      <section aria-label="Thông báo" className="mx-auto mt-5 w-full max-w-6xl px-4 sm:px-6">
+        <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 shadow-sm sm:px-5">
+          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700">
+            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17H9.143m9.714-2V11a6.857 6.857 0 00-13.714 0v4l-1.714 2h17.142l-1.714-2zM10 20h4" />
+            </svg>
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold text-sky-950">Thông báo</h2>
+            {announcementsLoading ? (
+              <p className="mt-1 text-sm text-sky-800">Đang tải thông báo...</p>
+            ) : announcementsError ? (
+              <p role="alert" className="mt-1 text-sm text-rose-700">{announcementsError}</p>
+            ) : announcements.length === 0 ? (
+              <p className="mt-1 text-sm text-sky-800">Hiện chưa có thông báo mới.</p>
+            ) : (
+              <ul className="mt-2 space-y-3">
+                {announcements.map((announcement) => (
+                  <li key={announcement.id} className="border-t border-sky-200/80 pt-3 first:border-t-0 first:pt-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-sky-950">{announcement.title}</h3>
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-xs font-medium text-sky-700">
+                        {announcement.target_user_id ? 'Thông báo riêng' : 'Thông báo chung'}
+                      </span>
+                    </div>
+                    <AnnouncementMessage message={announcement.message} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Main */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
         {/* Hero + stats */}
         <section className="mb-8 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-5 shadow-sm sm:p-7">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div>
+            <div className="min-w-0 flex-1">
               <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Chào mừng trở lại!</h2>
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
+              <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-white/80 p-4 shadow-sm">
+                <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng</h3>
+                {leaderboardLoading ? (
+                  <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
+                ) : leaderboardError ? (
+                  <div role="alert" className="mt-3 text-sm text-rose-700">
+                    <p>{leaderboardError}</p>
+                    <p className="mt-1 text-xs text-rose-600">Kiểm tra hàm bảng xếp hạng đã được tạo trong Supabase bằng tệp leaderboard.sql.</p>
+                  </div>
+                ) : leaderboard.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500">Chưa có kết quả thi để xếp hạng.</p>
+                ) : (
+                  <ol className="mt-3 grid gap-2 sm:grid-cols-3">
+                    {leaderboard.map((entry, index) => {
+                      const rank = LEADERBOARD_RANKS[index]
+                      return (
+                        <li key={entry.id} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
+                          <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-extrabold" title={entry.name}>
+                            <span className="sr-only">{entry.name}</span>
+                            <span aria-hidden="true">
+                              {splitGraphemes(entry.name).map((letter, letterIndex) => (
+                                <span
+                                  key={`${letter}-${letterIndex}`}
+                                  className={`leaderboard-name-letter ${rank.nameClass}`}
+                                  style={{ animationDelay: `${(letterIndex % 14) * 45}ms` }}
+                                >
+                                  {letter === ' ' ? '\u00a0' : letter}
+                                </span>
+                              ))}
+                            </span>
+                          </span>
+                          <span className="shrink-0 rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-700">{Math.round(entry.averageScore)}%</span>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+              </section>
             </div>
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">

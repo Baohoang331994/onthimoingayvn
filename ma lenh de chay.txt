@@ -13,7 +13,12 @@ Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ 
 
 Shell
 git add .
-git commit -m "Thêm chức năng tạo yêu cầu"
+git commit -m "Thêm chức năng xáo trộn câu hỏi"
 git push
 hoặc
 git push -u origin main
+
+insert into public.announcements (title, message)
+values ('Lịch bảo trì', 'Hệ thống bảo trì lúc 22:00 tối nay.');
+insert into public.announcements (title, message, target_user_id)
+values ('Thông báo cá nhân', 'Vui lòng kiểm tra hồ sơ.', 'UUID-TAI-KHOAN');

@@ -17,3 +17,106 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+@keyframes notice-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.notice-marquee-track {
+  animation: notice-marquee 24s linear infinite;
+}
+
+.notice-marquee-container:hover .notice-marquee-track {
+  animation-play-state: paused;
+}
+
+.leaderboard-name-letter {
+  display: inline-block;
+}
+
+@keyframes leaderboard-letter-wave {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-1.5px);
+  }
+  70% {
+    transform: translateY(0.5px);
+  }
+}
+
+.leaderboard-name-gold {
+  color: #854d0e;
+  text-shadow: 0 1px 0 rgb(245 158 11 / 18%);
+  animation: leaderboard-letter-wave 2.2s ease-in-out infinite;
+}
+
+@keyframes leaderboard-letter-wiggle {
+  0%, 92%, 100% {
+    transform: translateX(0) rotate(0);
+  }
+  94% {
+    transform: translateX(-0.5px) rotate(-2deg);
+  }
+  96% {
+    transform: translateX(0.5px) rotate(2deg);
+  }
+  98% {
+    transform: translateX(-0.25px) rotate(-1deg);
+  }
+}
+
+.leaderboard-name-silver {
+  color: #334155;
+  animation: leaderboard-letter-wiggle 3.2s ease-in-out infinite;
+}
+
+@keyframes leaderboard-letter-bounce {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-1px) scale(1.02);
+  }
+}
+
+.leaderboard-name-bronze {
+  color: #9a3412;
+  text-shadow: 0 1px 0 rgb(194 65 12 / 15%);
+  animation: leaderboard-letter-bounce 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-marquee-container {
+    overflow: visible;
+  }
+
+  .notice-marquee-track {
+    display: block;
+    width: auto;
+    animation: none;
+  }
+
+  .notice-marquee-track > span {
+    display: block;
+    padding-right: 0;
+    white-space: normal;
+  }
+
+  .notice-marquee-track > span[aria-hidden="true"] {
+    display: none;
+  }
+
+  .leaderboard-name-gold,
+  .leaderboard-name-silver,
+  .leaderboard-name-bronze {
+    animation: none;
+    transform: none;
+  }
+}
