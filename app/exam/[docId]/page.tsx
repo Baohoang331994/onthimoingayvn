@@ -20,6 +20,11 @@ type ExamPhase = 'setup' | 'exam' | 'result'
 
 type Selection = { type: 'exam'; index: number } | { type: 'random' } | null
 
+type AnswerLetter = 'A' | 'B' | 'C' | 'D'
+type OptionKey = `option_${Lowercase<AnswerLetter>}`
+type ExamQuestion = Question & { originalAnswerByLetter: Record<AnswerLetter, AnswerLetter> }
+
+const ANSWER_LETTERS: AnswerLetter[] = ['A', 'B', 'C', 'D']
 const QUESTIONS_PER_EXAM = 50
 const TIME_PER_QUESTION = 60 // giây
 const QUESTION_PAGE_SIZE = 1000
@@ -31,6 +36,39 @@ function shuffle<T>(arr: T[]): T[] {
     ;[a[i], a[j]] = [a[j], a[i]]
   }
   return a
+}
+
+function getOptionText(question: Question, letter: AnswerLetter): string {
+  return question[`option_${letter.toLowerCase()}` as OptionKey]
+}
+
+function shuffleQuestionOptions(question: Question): ExamQuestion {
+  const shuffledOptions = shuffle(
+    ANSWER_LETTERS.map((originalLetter) => ({
+      originalLetter,
+      text: getOptionText(question, originalLetter),
+    })),
+  )
+
+  if (shuffledOptions.every((option, index) => option.originalLetter === ANSWER_LETTERS[index])) {
+    ;[shuffledOptions[0], shuffledOptions[1]] = [shuffledOptions[1], shuffledOptions[0]]
+  }
+
+  const shuffledQuestion: ExamQuestion = {
+    ...question,
+    originalAnswerByLetter: { A: 'A', B: 'B', C: 'C', D: 'D' },
+  }
+
+  shuffledOptions.forEach((option, index) => {
+    const letter = ANSWER_LETTERS[index]
+    shuffledQuestion[`option_${letter.toLowerCase()}` as OptionKey] = option.text
+    shuffledQuestion.originalAnswerByLetter[letter] = option.originalLetter
+    if (option.originalLetter === question.correct_answer) {
+      shuffledQuestion.correct_answer = letter
+    }
+  })
+
+  return shuffledQuestion
 }
 
 type ExamInfo = {
@@ -66,14 +104,14 @@ function ExamContent() {
   const [phase, setPhase] = useState<ExamPhase>('setup')
   const [selection, setSelection] = useState<Selection>(null)
   const [allQuestions, setAllQuestions] = useState<Question[]>([])
-  const [examQuestions, setExamQuestions] = useState<Question[]>([])
+  const [examQuestions, setExamQuestions] = useState<ExamQuestion[]>([])
   const [loading, setLoading] = useState(true)
   const [docTitle, setDocTitle] = useState('')
   const [loadError, setLoadError] = useState('')
 
   // Trạng thái làm bài
   const [currentIndex, setCurrentIndex] = useState(0)
-  const [answers, setAnswers] = useState<Map<number, string>>(new Map())
+  const [answers, setAnswers] = useState<Map<number, AnswerLetter>>(new Map())
   const [timeLeft, setTimeLeft] = useState(0)
   const [startTime, setStartTime] = useState(0)
   const [endTime, setEndTime] = useState(0)
@@ -201,7 +239,7 @@ function ExamContent() {
       }
     }
 
-    setExamQuestions(selected)
+    setExamQuestions(selected.map(shuffleQuestionOptions))
     setAnswers(new Map())
     setCurrentIndex(0)
     remainingTimeRef.current = selected.length * TIME_PER_QUESTION
@@ -262,12 +300,15 @@ function ExamContent() {
       if (!sessionRow) throw new Error('Không nhận được mã bài thi đã lưu.')
       sessionSaved = true
 
-      const answerRows = examQuestions.map((q) => ({
-        session_id: sessionRow.id,
-        question_id: q.id,
-        selected_answer: answers.get(q.id) || null,
-        is_correct: answers.get(q.id) === q.correct_answer,
-      }))
+      const answerRows = examQuestions.map((q) => {
+        const selectedAnswer = answers.get(q.id)
+        return {
+          session_id: sessionRow.id,
+          question_id: q.id,
+          selected_answer: selectedAnswer ? q.originalAnswerByLetter[selectedAnswer] : null,
+          is_correct: selectedAnswer === q.correct_answer,
+        }
+      })
       const { error: answersError } = await supabase.from('exam_answers').insert(answerRows)
       if (answersError) throw answersError
     } catch (err) {
@@ -286,7 +327,7 @@ function ExamContent() {
     submitRef.current = () => { void handleSubmit() }
   }, [handleSubmit])
 
-  const selectAnswer = (questionId: number, answer: string) => {
+  const selectAnswer = (questionId: number, answer: AnswerLetter) => {
     setAnswers((prev) => {
       const next = new Map(prev)
       next.set(questionId, answer)
@@ -477,8 +518,8 @@ function ExamContent() {
             <h2 className="text-base font-medium text-gray-900 leading-relaxed mb-6">{q.question_text}</h2>
 
             <div className="space-y-3">
-              {(['A', 'B', 'C', 'D'] as const).map((letter) => {
-                const optionText = q[`option_${letter.toLowerCase()}` as 'option_a' | 'option_b' | 'option_c' | 'option_d']
+              {ANSWER_LETTERS.map((letter) => {
+                const optionText = getOptionText(q, letter)
                 const isSelected = answers.get(q.id) === letter
                 return (
                   <button
@@ -609,8 +650,8 @@ function ExamContent() {
                 </div>
 
                 <div className="ml-10 space-y-1.5 mb-3">
-                  {(['A', 'B', 'C', 'D'] as const).map((letter) => {
-                    const optionText = q[`option_${letter.toLowerCase()}` as 'option_a' | 'option_b' | 'option_c' | 'option_d']
+                  {ANSWER_LETTERS.map((letter) => {
+                    const optionText = getOptionText(q, letter)
                     const isThisCorrect = q.correct_answer === letter
                     const isThisSelected = userAnswer === letter
                     let cls = 'text-gray-600'
