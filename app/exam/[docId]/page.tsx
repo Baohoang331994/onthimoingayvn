@@ -623,10 +623,17 @@ function ExamContent() {
               Làm lại
             </button>
             <button
-              onClick={() => router.push('/')}
+              onClick={() => {
+                setPhase('setup')
+                setSelection(null)
+                setAnswers(new Map())
+                setCurrentIndex(0)
+                setSubmitted(false)
+                setEndTime(0)
+              }}
               className="rounded-lg border border-gray-200 px-6 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
             >
-              Về trang chủ
+              Chọn đề khác
             </button>
           </div>
         </div>
