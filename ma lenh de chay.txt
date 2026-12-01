@@ -13,7 +13,7 @@ Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ 
 
 Shell
 git add .
-git commit -m "Thêm chức năng xáo trộn câu hỏi"
+git commit -m "Thay đổi chức năng chọn đề"
 git push
 hoặc
 git push -u origin main

@@ -567,50 +567,80 @@ export default function Home() {
 
         {visibleDocuments.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleDocuments.map((item, index) => (
-              <div
-                key={item.doc.id}
-                className={`group bg-white rounded-2xl border shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden ${DOCUMENT_CARD_BORDER_COLORS[index % DOCUMENT_CARD_BORDER_COLORS.length]}`}
-              >
-                <div className="p-5 flex-1">
-                  <div className="flex items-start gap-3 mb-4">
-                    <div className="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm shadow-emerald-200">
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
+            {visibleDocuments.map((item, index) => {
+              const isUnavailable = item.questionCount === 0 || item.examCount === 0
+
+              return (
+                <div
+                  key={item.doc.id}
+                  aria-disabled={isUnavailable}
+                  className={`group rounded-2xl border flex flex-col overflow-hidden transition-all duration-200 ${
+                    isUnavailable
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 shadow-none opacity-70'
+                      : `bg-white shadow-sm hover:shadow-lg hover:-translate-y-0.5 ${DOCUMENT_CARD_BORDER_COLORS[index % DOCUMENT_CARD_BORDER_COLORS.length]}`
+                  }`}
+                >
+                  <div className="p-5 flex-1">
+                    <div className="flex items-start gap-3 mb-4">
+                      <div className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center ${
+                        isUnavailable
+                          ? 'bg-slate-300'
+                          : 'bg-gradient-to-br from-emerald-500 to-teal-500 shadow-sm shadow-emerald-200'
+                      }`}>
+                        <svg xmlns="http://www.w3.org/2000/svg" className={`w-5 h-5 ${isUnavailable ? 'text-slate-500' : 'text-white'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0">
+                        <span className={`mb-1.5 inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                          isUnavailable
+                            ? 'border-slate-200 bg-slate-200/70 text-slate-500'
+                            : 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                        }`}>
+                          {item.doc.code}
+                        </span>
+                        <h4 className={`break-words text-sm font-semibold leading-snug ${isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>
+                          {item.doc.short_title || item.doc.title}
+                        </h4>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <span className="mb-1.5 inline-block rounded-md border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        {item.doc.code}
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className={`rounded-xl border px-3 py-2.5 text-center ${
+                        isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-slate-100 bg-slate-50'
+                      }`}>
+                        <p className={`text-lg font-bold ${isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>{item.questionCount}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
+                      </div>
+                      <div className={`rounded-xl border px-3 py-2.5 text-center ${
+                        isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-teal-100 bg-teal-50/70'
+                      }`}>
+                        <p className={`text-lg font-bold ${isUnavailable ? 'text-slate-500' : 'text-teal-700'}`}>{item.examCount}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-5 pb-5">
+                    {isUnavailable ? (
+                      <span
+                        aria-label={`${item.doc.short_title || item.doc.title} chưa có câu hỏi và đề thi`}
+                        className="block w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-200 py-2.5 text-center text-sm font-semibold text-slate-500"
+                      >
+                        Chưa có câu hỏi và đề thi
                       </span>
-                      <h4 className="break-words text-sm font-semibold leading-snug text-slate-800">
-                        {item.doc.short_title || item.doc.title}
-                      </h4>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 text-center">
-                      <p className="text-lg font-bold text-slate-800">{item.questionCount}</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
-                    </div>
-                    <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2.5 text-center">
-                      <p className="text-lg font-bold text-teal-700">{item.examCount}</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
-                    </div>
+                    ) : (
+                      <a
+                        href={`/exam/${item.doc.id}`}
+                        className="block w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-center text-sm font-semibold text-white shadow-sm shadow-emerald-200 transition hover:from-emerald-700 hover:to-teal-700 hover:shadow-md"
+                      >
+                        Bắt đầu ôn tập
+                      </a>
+                    )}
                   </div>
                 </div>
-
-                <div className="px-5 pb-5">
-                  <a
-                    href={`/exam/${item.doc.id}`}
-                    className="block w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-center text-sm font-semibold text-white shadow-sm shadow-emerald-200 transition hover:from-emerald-700 hover:to-teal-700 hover:shadow-md"
-                  >
-                    Bắt đầu ôn tập
-                  </a>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
 
