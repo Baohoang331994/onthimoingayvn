@@ -2,18 +2,18 @@ npm.cmd run dev
 
 
 Anh muốn thêm
-- góp ý, yêu cầu
-- Tạo báo cáo cho người dùng khi thấy câu sai
-- Kiểm tra giao diện của 
-Bỏ viền xanh trên cùng của các ô chứa văn bản luật. Thay vào đó giao diện màu đường viền mỏng nhẹ các ô luật có các màu đặc trưng khác nhau
-Làm nổi bật đóng viền với màu nhẹ nhàng dễ nhận diện chữ "Quay lại" và "Câu trước", "Câu sau"
+- Thêm chức năng "Xem trước kết quả" ở trang chọn đề và chế độ ngẫu nhiên. Còn ở trang đang làm bài, ví dụ: 0/50 đã trả lời sẽ được cho vào khung trên cùng góc bên trái ngang hàng với Câu... , vị trí 0/50 đã trả lời được thay bằng nút xem trước kết quả, chức năng xem trước kết quả bạn tự thiết kế để tôi tham khảo. Lưu ý chức năng xem trước kết quả không tính thành tích thi. Lịch sử thi vẫn được lưu.
+- Yêu cầu thứ hai, trang đang làm bài thi tôi muốn chặn người dùng sao chép câu hỏi và các đáp án. Tránh bot quét hoặc scam
 
+- Tôi muốn chia làm hai loại tài khoản miễn phí và tài khoản đã nạp tiền, tên tài khoản sẽ hiển thị chữ "Free" xám dành cho tài khoản miễn phí còn tài khoản đã nạp sẽ có chữ "Premium" cộng thêm có dấu tích xanh giống như tài khoản xác thực. Màu sắc bạn tự chọn cho hai tài khoản này cho phù hợp. Tôi muốn thấy được cả trên điện thoại, nếu tên tài khoản dài thì có thể làm gọn nhưng vẫn phải thấy hai chữ "Free" và "Premium".
+- Thêm chức năng khóa các ô văn bản ở trang chủ ( giao diện khóa làm khác tùy bạn thiết kế) từ supabase. Tài khoản miễn phí vẫn đăng nhập làm bài bình tường bình thường các văn bản luật không bị khóa, còn khoản Premium được phép truy câọ toàn bộ.
+- Các ô văn bản luật, có thể ghi cập thông tin ngày cập nhập, số câu mới cập nhập, tình trạng ( tùy bạn thiết kế)
  cập nhập lại web:
  Vì vậy những lần sau bạn chỉ cần:
 
 Shell
 git add .
-git commit -m "Thay đổi chức năng chọn đề"
+git commit -m "Thay đổi chức năng không có câu hỏi"
 git push
 hoặc
 git push -u origin main

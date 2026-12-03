@@ -119,6 +119,9 @@ function ExamContent() {
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [previewMode, setPreviewMode] = useState(false)
+  const [showPreviewNotice, setShowPreviewNotice] = useState(false)
+  const [previewedQuestionIds, setPreviewedQuestionIds] = useState<Set<number>>(new Set())
   const remainingTimeRef = useRef(0)
   const hasSubmittedRef = useRef(false)
   const submitRef = useRef<() => void>(() => {})
@@ -154,13 +157,23 @@ function ExamContent() {
       try {
         const { data: doc, error: docError } = await supabase
           .from('law_documents')
-          .select('title, short_title')
+          .select('title, short_title, premium_only')
           .eq('id', docId)
           .single()
         if (docError) {
           throw new Error('Không tải được văn bản: ' + docError.message)
         }
         if (doc) setDocTitle(doc.short_title || doc.title)
+
+        if (doc?.premium_only) {
+          const { data: isPremium, error: premiumError } = await supabase.rpc('is_current_user_premium')
+          if (premiumError) {
+            throw new Error('Không xác minh được quyền Premium: ' + premiumError.message)
+          }
+          if (!isPremium) {
+            throw new Error('Văn bản này chỉ dành cho tài khoản Premium.')
+          }
+        }
 
         const { count, error: countError } = await supabase
           .from('questions')
@@ -249,7 +262,17 @@ function ExamContent() {
     setSubmitted(false)
     hasSubmittedRef.current = false
     setSaveError('')
+    setPreviewedQuestionIds(new Set())
     setPhase('exam')
+  }
+
+  const handleStartExam = () => {
+    if (!selection || totalAvailable === 0) return
+    if (previewMode) {
+      setShowPreviewNotice(true)
+      return
+    }
+    startExam()
   }
 
   // Nộp bài + lưu kết quả vào DB
@@ -292,6 +315,7 @@ function ExamContent() {
           correct_answers: correct,
           wrong_answers: wrong,
           skipped_questions: skipped,
+          is_preview: previewMode,
         })
         .select('id')
         .single()
@@ -321,7 +345,7 @@ function ExamContent() {
     } finally {
       setSaving(false)
     }
-  }, [answers, docId, examQuestions, session, startTime])
+  }, [answers, docId, examQuestions, previewMode, session, startTime])
 
   useEffect(() => {
     submitRef.current = () => { void handleSubmit() }
@@ -349,7 +373,6 @@ function ExamContent() {
   const wrongCount = examQuestions.filter((q) => answers.has(q.id) && answers.get(q.id) !== q.correct_answer).length
   const skippedCount = examQuestions.length - answeredCount
   const scorePercent = examQuestions.length > 0 ? Math.round((correctCount / examQuestions.length) * 100) : 0
-
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100">
@@ -455,6 +478,29 @@ function ExamContent() {
               </div>
             </div>
 
+            <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-gray-200 px-4 py-3">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Chế độ xem trước kết quả</p>
+                <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                  Bật để xem đúng/sai và giải thích trong lúc làm. Lượt thi vẫn lưu vào lịch sử nhưng không tính thành tích.
+                </p>
+              </div>
+              <button
+                aria-checked={previewMode}
+                aria-label="Bật chế độ xem trước kết quả"
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
+                  previewMode ? 'bg-teal-600' : 'bg-gray-300'
+                }`}
+                onClick={() => setPreviewMode((current) => !current)}
+                role="switch"
+                type="button"
+              >
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${
+                  previewMode ? 'translate-x-6' : 'translate-x-1'
+                }`} />
+              </button>
+            </div>
+
             {loadError ? (
               <div className="text-center py-6">
                 <p className="text-red-600 text-sm">{loadError}</p>
@@ -465,7 +511,7 @@ function ExamContent() {
               </div>
             ) : (
               <button
-                onClick={startExam}
+                onClick={handleStartExam}
                 disabled={!selection}
                 className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 py-3.5 text-base font-semibold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -474,6 +520,41 @@ function ExamContent() {
             )}
           </div>
         </main>
+        {showPreviewNotice && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4">
+            <section
+              aria-labelledby="preview-notice-title"
+              aria-modal="true"
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+              role="alertdialog"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Xác nhận chế độ luyện tập</p>
+              <h2 className="mt-1 text-xl font-bold text-gray-900" id="preview-notice-title">Lượt này không tính thành tích</h2>
+              <p className="mt-3 text-sm leading-relaxed text-gray-600">
+                Bạn có thể xem đáp án đúng và giải thích khi làm bài. Kết quả vẫn được lưu trong Lịch sử thi, nhưng không cộng vào bảng xếp hạng, điểm trung bình hoặc điểm cao nhất.
+              </p>
+              <div className="mt-5 flex justify-end gap-3">
+                <button
+                  className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  onClick={() => setShowPreviewNotice(false)}
+                  type="button"
+                >
+                  Quay lại
+                </button>
+                <button
+                  className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+                  onClick={() => {
+                    setShowPreviewNotice(false)
+                    startExam()
+                  }}
+                  type="button"
+                >
+                  Bắt đầu luyện tập
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       </div>
     )
   }
@@ -483,24 +564,34 @@ function ExamContent() {
     const q = examQuestions[currentIndex]
     const progress = ((currentIndex + 1) / examQuestions.length) * 100
     const isUrgent = timeLeft < 300
+    const currentAnswer = answers.get(q.id)
+    const showPreviewPrompt = previewMode && previewedQuestionIds.has(q.id)
+    const showAnswerFeedback = showPreviewPrompt && currentAnswer !== undefined
+    const correctAnswer = ANSWER_LETTERS.find((letter) => letter === q.correct_answer)
+    const selectedIsCorrect = currentAnswer === correctAnswer
 
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col">
         {/* Thanh trên */}
         <div className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 shadow-sm">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-            <div className={`flex items-center gap-2 font-mono text-lg font-bold ${isUrgent ? 'text-red-500' : 'text-gray-900'}`}>
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              {formatTime(timeLeft)}
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className={`flex shrink-0 items-center gap-1.5 font-mono text-base font-bold sm:text-lg ${isUrgent ? 'text-red-500' : 'text-gray-900'}`}>
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                {formatTime(timeLeft)}
+              </div>
+              <span className="whitespace-nowrap text-[10px] text-gray-500 sm:text-xs">
+                {answeredCount}/{examQuestions.length} đã trả lời
+              </span>
             </div>
-            <span className="text-sm font-medium text-gray-600">
+            <span className="whitespace-nowrap text-xs font-medium text-gray-600 sm:text-sm">
               Câu {currentIndex + 1}/{examQuestions.length}
             </span>
             <button
               onClick={handleSubmit}
-              className="rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:from-emerald-700 hover:to-teal-800"
+              className="shrink-0 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-700 px-3 py-2 text-xs font-semibold text-white transition hover:from-emerald-700 hover:to-teal-800 sm:px-4 sm:text-sm"
             >
               Nộp bài
             </button>
@@ -512,7 +603,18 @@ function ExamContent() {
         </div>
 
         {/* Câu hỏi */}
-        <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8">
+        <main
+          className="flex-1 max-w-3xl mx-auto w-full select-none px-4 sm:px-6 py-8"
+          onContextMenu={(event) => event.preventDefault()}
+          onCopy={(event) => event.preventDefault()}
+          onCut={(event) => event.preventDefault()}
+          onDragStart={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && ['c', 'x'].includes(event.key.toLowerCase())) {
+              event.preventDefault()
+            }
+          }}
+        >
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-8 mb-6">
             <p className="text-xs font-semibold text-teal-700 mb-3">Câu {currentIndex + 1}</p>
             <h2 className="text-base font-medium text-gray-900 leading-relaxed mb-6">{q.question_text}</h2>
@@ -521,22 +623,40 @@ function ExamContent() {
               {ANSWER_LETTERS.map((letter) => {
                 const optionText = getOptionText(q, letter)
                 const isSelected = answers.get(q.id) === letter
+                const isCorrectOption = correctAnswer === letter
                 return (
                   <button
                     key={letter}
                     onClick={() => selectAnswer(q.id, letter)}
                     className={`w-full flex items-start gap-3 rounded-xl border-2 p-4 text-left transition ${
                       isSelected
-                        ? 'border-teal-500 bg-teal-50'
+                        ? showAnswerFeedback
+                          ? isCorrectOption
+                            ? 'border-green-500 bg-green-50'
+                            : 'border-red-300 bg-red-50'
+                          : 'border-teal-500 bg-teal-50'
+                        : showAnswerFeedback && isCorrectOption
+                          ? 'border-green-300 bg-green-50/60'
                         : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                     }`}
                   >
                     <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-sm font-bold ${
-                      isSelected ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-600'
+                      showAnswerFeedback && isSelected
+                        ? isCorrectOption ? 'bg-green-600 text-white' : 'bg-red-500 text-white'
+                        : showAnswerFeedback && isCorrectOption
+                          ? 'bg-green-100 text-green-700'
+                          : isSelected ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-600'
                     }`}>
                       {letter}
                     </span>
                     <span className="text-sm text-gray-800 leading-relaxed pt-1">{optionText}</span>
+                    {showAnswerFeedback && isSelected && (
+                      <span aria-label={isCorrectOption ? 'Đáp án đúng' : 'Đáp án sai'} className={`ml-auto pt-1 text-lg font-bold ${
+                        isCorrectOption ? 'text-green-700' : 'text-red-600'
+                      }`}>
+                        {isCorrectOption ? '✓' : '✕'}
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -552,7 +672,17 @@ function ExamContent() {
             >
               ← Câu trước
             </button>
-            <span className="text-xs text-gray-400">{answeredCount}/{examQuestions.length} đã trả lời</span>
+            {previewMode && (
+              <button
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs font-semibold text-teal-800 hover:border-teal-300 hover:bg-teal-100 sm:px-5 sm:text-sm"
+                onClick={() => {
+                  setPreviewedQuestionIds((current) => new Set(current).add(q.id))
+                }}
+                type="button"
+              >
+                Xem trước kết quả
+              </button>
+            )}
             {currentIndex < examQuestions.length - 1 ? (
               <button
                 onClick={() => setCurrentIndex((i) => Math.min(examQuestions.length - 1, i + 1))}
@@ -569,6 +699,33 @@ function ExamContent() {
               </button>
             )}
           </div>
+          {showPreviewPrompt && (
+            <section className={`mt-4 rounded-xl border p-4 ${
+              currentAnswer === undefined
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : selectedIsCorrect
+                  ? 'border-green-200 bg-green-50 text-green-900'
+                  : 'border-red-200 bg-red-50 text-red-900'
+            }`} role="status">
+              {currentAnswer === undefined ? (
+                <p className="text-sm font-medium">Hãy chọn một đáp án trước khi xem kết quả.</p>
+              ) : !correctAnswer ? (
+                <p className="text-sm font-medium">Không xác định được đáp án đúng cho câu hỏi này.</p>
+              ) : (
+                <>
+                  <p className="text-sm font-bold">
+                    {selectedIsCorrect
+                      ? '✓ Chính xác!'
+                      : `✕ Chưa chính xác. Đáp án đúng: ${correctAnswer}. ${getOptionText(q, correctAnswer)}`}
+                  </p>
+                  <p className="mt-2 text-sm leading-relaxed">
+                    <span className="font-semibold">Giải thích: </span>
+                    {q.explanation || 'Chưa có giải thích cho câu này.'}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
         </main>
       </div>
     )
@@ -609,6 +766,11 @@ function ExamContent() {
           <div className="text-5xl mb-3">{scorePercent >= 80 ? '🎉' : scorePercent >= 60 ? '👍' : '💪'}</div>
           <h2 className="text-3xl font-bold text-gray-900 mb-1">{correctCount}/{examQuestions.length}</h2>
           <p className="text-lg font-semibold text-teal-700 mb-4">Đạt {scorePercent}%</p>
+          {previewMode && (
+            <p className="mb-4 rounded-lg bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800">
+              Lượt luyện tập này đã được lưu vào lịch sử nhưng không tính thành tích.
+            </p>
+          )}
           <div className="flex items-center justify-center gap-6 text-sm text-gray-500">
             <span>⏱ {formatTime(totalTimeUsed)}</span>
             <span className="text-green-600">✓ {correctCount} đúng</span>

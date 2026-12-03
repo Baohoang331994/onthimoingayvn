@@ -1,3 +1,6 @@
+alter table public.exam_sessions
+  add column if not exists is_preview boolean not null default false;
+
 drop function if exists public.get_top_exam_leaderboard();
 
 create or replace function public.get_top_exam_leaderboard()
@@ -27,6 +30,7 @@ as $$
   join public.exam_sessions es on es.user_id = p.id
   where auth.uid() is not null
     and es.completed_at is not null
+    and es.is_preview = false
   group by p.id, p.full_name, p.email
   order by
     avg(es.score) desc,

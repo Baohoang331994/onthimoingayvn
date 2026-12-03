@@ -20,6 +20,10 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Premium accounts and law documents
+
+Before deploying the Premium access changes, run `supabase/premium_documents.sql` in the Supabase SQL Editor. New and existing accounts default to Free. After verifying payment, an administrator can set `profiles.is_premium` to `true`; set `law_documents.premium_only` to `true` for documents that require Premium. Document update cards use `last_updated_at`, `new_questions_count`, and `update_status` (`updated`, `updating`, or `stable`).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

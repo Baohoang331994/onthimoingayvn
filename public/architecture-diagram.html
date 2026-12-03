@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kiến Trúc Hệ Thống - Ôn Thi Mỗi Ngày</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+            padding: 40px;
+            margin: 0;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #1e40af;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #64748b;
+            font-size: 1.2em;
+            margin-bottom: 40px;
+        }
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 40px;
+            padding: 20px;
+            background: #f8fafc;
+            border-radius: 12px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9em;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🏛️ KIẾN TRÚC HỆ THỐNG - ÔN THI MỖI NGÀY</h1>
+        <p class="subtitle">Kiến trúc phân quyền FREE vs PRO với hệ thống VIP content</p>
+        
+        <div class="mermaid">
+            graph TB
+                %% Styles
+                classDef frontend fill:#dbeafe,strokewidth:2,stroke:#3b82f6,color:#1e40af;
+                classDef backend fill:#d1fae5,strokewidth:2,stroke:#10b981,color:#065f46;
+                classDef database fill:#fef3c7,strokewidth:2,stroke:#f59e0b,color:#92400e;
+                classDef user fill:#fce7f3,strokewidth:2,stroke:#ec4899,color:#be185d;
+                classDef content fill:#f0fdf4,strokewidth:2,stroke:#22c55e,color:#166534;
+                classDef lock fill:#fee2e2,strokewidth:2,stroke:#ef4444,color:#991b1b;
+
+                %% User Layer
+                subgraph Users ["👥 LỚP NGƯỜI DÙNG"]
+                    UserFree["🆓 User FREE<br/>Miễn phí"]:::user
+                    UserPro["👑 User PRO<br/>Trả phí"]:::user
+                end
+
+                subgraph Auth ["🔐 LỚP XÁC THỰC & QUẢN LÝ"]
+                    SupabaseAuth["Supabase Auth<br/>Email/Password"]:::backend
+                    SubscriptionMgr["Subscription Manager<br/>/api/subscription"]:::backend
+                end
+
+                %% Frontend Layer
+                subgraph Frontend ["🎨 LỚP FRONTEND (Next.js)"]
+                    Landing["Trang Chủ<br/>/"]:::frontend
+                    Login["Đăng Nhập<br>/login"]:::frontend
+                    Register["Đăng Ký<br>/register"]:::frontend
+                    Pricing["Gói Giá<br>/pricing"]:::frontend
+                    ExamFree["Đề thi FREE<br>/exam/{docId}"]:::frontend
+                    ExamPro["Đề thi PRO<br>(VIP content)"]:::frontend
+                    History["Lịch Sử<br>/history"]:::frontend
+                end
+
+                %% Backend/API Layer
+                subgraph Backend ["⚙️ LỚP BACKEND/API (Next.js API Routes)"]
+                    SubAPI["GET/POST /api/subscription"]:::backend
+                    PreviewAPI["POST /api/preview-score"]:::backend
+                    ExamAPI["GET /api/exam/{docId}"]:::backend
+                end
+
+                %% Database Layer
+                subgraph Database ["💾 LỚP CẤU TRÚC DỮ LIỆU (Supabase)"]
+                    UsersTable[{"profiles table:<br/>- id UUID<br/>- user_id UUID<br/>- email TEXT<br/>- subscription_tier: FREE/PRO<br/>- subscription_expires_at TIMESTAMP"}]:::database
+                    DocsTable[{"documents table:<br/>- id UUID<br/>- code TEXT<br/>- title TEXT<br/>- is_vip: BOOLEAN<br/>- last_updated_date DATE<br/>- question_count INTEGER"}]:::database
+                    SubscriptionsTable[{"subscriptions table:<br/>- id UUID<br/>- user_id UUID<br/>- plan: FREE/PRO/VIP<br/>- status: active/expired<br/>- started_at TIMESTAMP<br/>- expires_at TIMESTAMP"}]:::database
+                    PreviewResults[{"preview_results table:<br/>- id UUID<br/>- user_id UUID<br/>- document_id TEXT<br/>- answers JSONB<br/>- score INTEGER<br/>- preview_mode: true<br/>(Không lưu vào leaderboard)"}]:::database
+                end
+
+                %% Content Layer
+                subgraph Content ["📚 LỚP NỘI DUNG"]
+                    FreeContent["Nội dung FREE<br/>Cấu trúc cơ bản"]:::content
+                    VIPContent["Nội dung VIP<br/>Luật viên chức nâng cao<br/>Nghị định/Thông tư chuyên sâu"]:::content
+                end
+
+                %% Lock System
+                subgraph LockSystem ["🔒 HỆ THỐNG KHÓA NỘI DUNG"]
+                    LockCheck["Lock Check Middleware<br/>Kiểm tra quyền truy cập"]:::lock
+                    VIPLock["VIP Content Lock<br/>Chặn FREE users"]:::lock
+                end
+
+                %% User Layer to Auth
+                UserFree -->|Đăng nhập| SupabaseAuth
+                UserPro -->|Đăng nhập| SupabaseAuth
+                
+                %% Auth to Frontend
+                SupabaseAuth -->|Session| Landing
+                SupabaseAuth -->|Session| Login
+                SupabaseAuth -->|Session| Register
+                SupabaseAuth -->|Session| Pricing
+                
+                %% Frontend to Backend
+                Landing --> ExamFree
+                Landing --> ExamPro
+                ExamFree --> ExamAPI
+                ExamPro --> ExamAPI
+                
+                %% API to Database
+                ExamAPI -->|Fetch questions| DocsTable
+                SubAPI -->|Get profile| UsersTable
+                PreviewAPI -->|Calculate score| PreviewResults
+                
+                %% Subscription Management
+                UserFree -->|Upgrade request| SubscriptionMgr
+                UserPro -->|Maintain subscription| SubscriptionMgr
+                
+                %% Database relationships
+                UsersTable -.->|References| SubscriptionsTable
+                DocsTable -.->|Links to| Content
+                
+                %% Lock System Integration
+                ExamAPI -->|Check access| LockCheck
+                VIPContent -.->|Protected by| VIPLock
+                
+                %% Styling
+                class UserFree,UserPro fill:#fce7f3,color:#be185d;
+                class Landing,Login,Register,Pricing,ExamFree,ExamPro,History fill:#dbeafe,color:#1e40af;
+                class SupabaseAuth,SubscriptionMgr,SubAPI,PreviewAPI,ExamAPI fill:#d1fae5,color:#065f46;
+                class UsersTable,DocsTable,SubscriptionsTable,PreviewResults fill:#fef3c7,color:#92400e;
+                class FreeContent,VIPContent fill:#f0fdf4,color:#166534;
+                class LockCheck,VIPLock fill:#fee2e2,color:#991b1b;
+
+        </div>
+
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #dbeafe;"></div>
+                <span>Frontend Components</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #d1fae5;"></div>
+                <span>Backend/API Routes</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #fef3c7;"></div>
+                <span>Database Tables</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #fce7f3;"></div>
+                <span>User Accounts</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #f0fdf4;"></div>
+                <span>Content Assets</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #fee2e2;"></div>
+                <span>Security/Lock System</span>
+            </div>
+        </div>
+
+        <div style="margin-top: 40px; padding: 20px; background: #f8fafc; border-radius: 12px;">
+            <h3 style="color: #1e40af; margin-bottom: 15px;">📋 MÔ TẢ CHI TIẾT CÁC LỚP HỆ THỐNG</h3>
+            
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">1. 🆓 LỚP NGƯỜI DÙNG (User Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>User FREE:</strong> Tài khoản miễn phí - Truy cập nội dung cơ bản</li>
+                    <li><strong>User PRO:</strong> Tài khoản trả phí - Truy cập toàn bộ nội dung VIP</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">2. 🔐 LỚP XÁC THỰC (Auth Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>Supabase Auth:</strong> Quản lý đăng nhập, đăng ký, session</li>
+                    <li><strong>Subscription Manager:</strong> API quản lý trạng thái subscription</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">3. 🎨 LỚP FRONTEND (Presentation Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>Trang Chủ:</strong> Danh sách tài liệu, đề thi</li>
+                    <li><strong>Đăng Nhập/Đăng Ký:</strong> Form xác thực người dùng</li>
+                    <li><strong>Gói Giá:</strong> Pricing page cho upgrade FREE → PRO</li>
+                    <li><strong>Đề thi:</strong> Render câu hỏi, xử lý submit, preview results</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">4. ⚙️ LỚP BACKEND/API (Business Logic)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>/api/subscription:</strong> GET/POST - Quản lý subscription status</li>
+                    <li><strong>/api/preview-score:</strong> POST - Tính điểm preview mode (không lưu leaderboard)</li>
+                    <li><strong>/api/exam:</strong> GET - Fetch đề thi theo document ID</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">5. 💾 LỚP DỮ LIỆU (Data Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>profiles:</strong> Thông tin user, subscription_tier (FREE/PRO)</li>
+                    <li><strong>documents:</strong> Danh sách tài liệu, is_vip flag, last_updated_date</li>
+                    <li><strong>subscriptions:</strong> Lịch sử đăng ký gói dịch vụ</li>
+                    <li><strong>preview_results:</strong> Kết quả xem trước (tạm thời)</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">6. 📚 LỚP NỘI DUNG (Content Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>Nội dung FREE:</strong> Cấu trúc cơ bản, đề thi thông thường</li>
+                    <li><strong>Nội dung VIP:</strong> Luật nâng cao, nghị định chuyên sâu, thông tư mới</li>
+                </ul>
+            </div>
+
+            <div style="margin-bottom: 20px;">
+                <h4 style="color: #1e40af;">7. 🔒 HỆ THỐNG KHÓA (Security Layer)</h4>
+                <ul style="color: #475569;">
+                    <li><strong>Lock Check Middleware:</strong> Kiểm tra quyền truy cập tại API</li>
+                    <li><strong>VIP Content Lock:</strong> Chặn FREE users truy cập nội dung VIP</li>
+                    <li><strong>Component-level protection:</strong> DocumentLock component UI</li>
+                </ul>
+            </div>
+
+            <h4 style="color: #1e40af;">🔄 QUY TRÌNH XỬ LÝ YÊU CẦU</h4>
+            <ol style="color: #475569; max-width: 800px;">
+                <li><strong>User truy cập đề thi:</strong> Frontend gọi API /api/exam/{docId}</li>
+                <li><strong>API kiểm tra quyền:</strong> 
+                    <ul>
+                        <li>Nếu doc.is_vip = true → Kiểm tra subscription_tier</li>
+                        <li>FREE user → Redirect về trang chủ + hiển thị message</li>
+                        <li>PRO user → Trả về dữ liệu đầy đủ</li>
+                    </ul>
+                </li>
+                <li><strong>User làm bài:</strong> 
+                    <ul>
+                        <li>Nhấn "Xem trước" → Gọi /api/preview-score (preview_mode: true)</li>
+                        <li>Nhấn "Nộp bài" → Lưu kết quả vào leaderboard</li>
+                    </ul>
+                </li>
+            </ol>
+        </div>
+
+        <div style="margin-top: 40px; padding: 20px; background: #fef3c7; border-radius: 12px; border-left: 4px solid #f59e0b;">
+            <h3 style="color: #92400e; margin-bottom: 10px;">⚠️ LƯU Ý QUAN TRỌNG</h3>
+            <ul style="color: #78350f;">
+                <li><strong>Dữ liệu preview_results:</strong> Không được tính vào xếp hạng leaderboard</li>
+                <li><strong>VIP content:</strong> Chỉ hiển thị đầy đủ với PRO users (subscription_tier = 'PRO')</li>
+                <li><strong>Last updated date:</strong> Cập nhật tự động qua script hoặc admin panel</li>
+                <li><strong>Session validation:</strong> Tất cả API routes phải validate session trước khi xử lý</li>
+            </ul>
+        </div>
+
+    </div>
+    
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            fontFamily: 'Segoe UI',
+            flowchart: {
+                curve: 'basis',
+                nodeSpacing: 50,
+                rankSpacing: 60
+            }
+        });
+    </script>
+</body>
+</html>

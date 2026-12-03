@@ -1,0 +1,65 @@
+
+╔═══════════════════════════════════════════════════════════════════════╗
+║           KIẾN TRÚC HỆ THỐNG - ÔN THI MỖI NGÀY                        ║
+╠═══════════════════════════════════════════════════════════════════════╣
+║                                                                         ║
+║   👥 USER LAYER                              🔐 AUTH LAYER              ║
+║   ┌─────────────┐                          ┌─────────────────────────┐ ║
+║   │ User FREE   │───Đăng nhập──→│ Supabase Auth (Email/Password)    │ ║
+║   │ User PRO    │────────────────│ Subscription Manager (/api/sub)   │ ║
+║   └─────────────┘                          └─────────────────────────┘ ║
+║                                                                         ║
+║              ▼                              ▼                           ║
+║   🎨 FRONTEND LAYER (Next.js App Router)                               ║
+║   ┌─────────────────────────────────────────────────────────────────┐ ║
+║   │ Trang Chủ (/)    │ Đăng Nhập (/login) │ Đăng Ký (/register)    │ ║
+║   │ Gói Giá (/pricing)│ Đề thi FREE        │ Đề thi PRO (VIP)       │ ║
+║   │ Lịch Sử (/history)│                    │                         │ ║
+║   └─────────────────────────────────────────────────────────────────┘ ║
+║                                                                         ║
+║              ▼                              ▼                           ║
+║   ⚙️  BACKEND/API LAYER (Next.js API Routes)                            ║
+║   ┌─────────────────────────────────────────────────────────────────┐ ║
+║   │ GET/POST /api/subscription    │ POST /api/preview-score         │ ║
+║   │ GET /api/exam/{docId}          │                                │ ║
+║   └─────────────────────────────────────────────────────────────────┘ ║
+║                                                                         ║
+║              ▼                              ▼                           ║
+║   💾 DATABASE LAYER (Supabase)                                          ║
+║   ┌─────────────────────────────────────────────────────────────────┐ ║
+║   │ profiles: subscription_tier, email, updated_at                    │ ║
+║   │ documents: is_vip, last_updated_date, question_count              │ ║
+║   │ subscriptions: plan, status, started_at, expires_at               │ ║
+║   │ preview_results: answers, score, preview_mode (NO leaderboard)    │ ║
+║   └─────────────────────────────────────────────────────────────────┘ ║
+║                                                                         ║
+║              ▼                              ▼                           ║
+║   📚 CONTENT LAYER                          🔒 LOCK SYSTEM               ║
+║   ┌───────────────────────────────────────┐  ┌───────────────────────┐ ║
+║   │ Nội dung FREE                         │  │ Lock Check Middleware │ ║
+║   │ - Cấu trúc cơ bản                     │  │ Kiểm tra quyền truy   │ ║
+║   │ - Đề thi thông thường                 │  │ cập (API level)       │ ║
+║   └───────────────────────────────────────┘  └───────────────────────┘ ║
+║                                                                         ║
+║   ┌─────────────────────────────────────────────────────────────────┐ ║
+║   │ Nội dung VIP                                                      │ ║
+║   │ - Luật nâng cao, nghị định chuyên sâu                            │ ║
+║   │ - Chỉ PRO users truy cập (subscription_tier = 'PRO')              │ ║
+║   └─────────────────────────────────────────────────────────────────┘ ║
+║                                                                         ║
+╚═══════════════════════════════════════════════════════════════════════╝
+
+QUY TRÌNH XỬ LÝ:
+1. User truy cập đề thi → Frontend gọi API /api/exam/{docId}
+2. API kiểm tra: Nếu is_vip = true → Kiểm tra subscription_tier
+   - FREE user → Redirect về trang chủ
+   - PRO user → Trả về dữ liệu đầy đủ
+3. User làm bài:
+   - Nhấn "Xem trước" → Gọi /api/preview-score (preview_mode: true)
+   - Nhấn "Nộp bài" → Lưu kết quả vào leaderboard
+
+LƯU Ý:
+✅ preview_results table KHÔNG ảnh hưởng leaderboard
+✅ VIP content chỉ hiển thị với PRO users
+✅ Last updated date hiển thị trên trang đề thi
+✅ Session validation tại tất cả API routes

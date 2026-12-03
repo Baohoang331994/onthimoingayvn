@@ -14,6 +14,7 @@ type ExamSession = {
   correct_answers: number
   wrong_answers: number
   skipped_questions: number
+  is_preview: boolean
   law_documents: { title: string; short_title: string | null } | null
 }
 
@@ -52,7 +53,7 @@ export default function HistoryPage() {
       try {
         const { data, error: err } = await supabase
           .from('exam_sessions')
-          .select('id, started_at, completed_at, score, total_questions, correct_answers, wrong_answers, skipped_questions, law_documents(title, short_title)')
+          .select('id, started_at, completed_at, score, total_questions, correct_answers, wrong_answers, skipped_questions, is_preview, law_documents(title, short_title)')
           .eq('user_id', session.user.id)
           .order('completed_at', { ascending: false })
 
@@ -71,11 +72,12 @@ export default function HistoryPage() {
     loadHistory()
   }, [session])
 
-  const averageScore = sessions.length
-    ? Math.round(sessions.reduce((total, item) => total + item.score, 0) / sessions.length)
+  const achievementSessions = sessions.filter((item) => !item.is_preview)
+  const averageScore = achievementSessions.length
+    ? Math.round(achievementSessions.reduce((total, item) => total + item.score, 0) / achievementSessions.length)
     : null
-  const bestScore = sessions.length
-    ? Math.max(...sessions.map((item) => item.score))
+  const bestScore = achievementSessions.length
+    ? Math.max(...achievementSessions.map((item) => item.score))
     : null
 
   if (checking) {
@@ -213,6 +215,11 @@ export default function HistoryPage() {
                           <h3 className="break-words text-base font-semibold leading-6 text-slate-900">
                             {s.law_documents?.short_title || s.law_documents?.title || 'Không xác định'}
                           </h3>
+                          {s.is_preview && (
+                            <span className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                              Luyện tập · không tính thành tích
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-3 sm:shrink-0">

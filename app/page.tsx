@@ -25,6 +25,16 @@ function normalizeSearchText(value: string) {
     .replace(/đ/g, 'd')
 }
 
+function getUpdateStatus(status: LawDocument['update_status']) {
+  if (status === 'updated') {
+    return { label: 'Vừa cập nhật', className: 'bg-emerald-50 text-emerald-700' }
+  }
+  if (status === 'updating') {
+    return { label: 'Đang cập nhật', className: 'bg-amber-50 text-amber-700' }
+  }
+  return { label: 'Đã ổn định', className: 'bg-slate-100 text-slate-600' }
+}
+
 function splitGraphemes(value: string) {
   if (typeof Intl.Segmenter === 'function') {
     const segmenter = new Intl.Segmenter('vi', { granularity: 'grapheme' })
@@ -38,6 +48,16 @@ type LawDocument = {
   code: string
   title: string
   short_title: string | null
+  premium_only: boolean
+  last_updated_at: string | null
+  new_questions_count: number
+  update_status: 'updated' | 'updating' | 'stable'
+}
+
+type AccountProfile = {
+  id: string
+  full_name: string | null
+  is_premium: boolean
 }
 
 type DocumentCard = {
@@ -116,6 +136,9 @@ export default function Home() {
   const router = useRouter()
   const [session, setSession] = useState<Session | null>(null)
   const [checking, setChecking] = useState(true)
+  const [profile, setProfile] = useState<AccountProfile | null>(null)
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileError, setProfileError] = useState('')
   const [documents, setDocuments] = useState<DocumentCard[]>([])
   const [totalQuestions, setTotalQuestions] = useState(0)
   const [totalExams, setTotalExams] = useState(0)
@@ -157,13 +180,54 @@ export default function Home() {
     return () => subscription.unsubscribe()
   }, [router])
 
+  const isPremiumUser = Boolean(session && profile?.id === session.user.id && profile.is_premium)
+  const accountName = profile?.full_name?.trim() || session?.user.email?.split('@')[0] || 'Tài khoản'
+
   useEffect(() => {
-    if (checking) return
+    if (!session) return
+
+    let active = true
+    const loadProfile = async () => {
+      setProfileLoading(true)
+      setProfileError('')
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, full_name, is_premium')
+          .eq('id', session.user.id)
+          .maybeSingle()
+
+        if (error) throw error
+        if (!data) throw new Error('Không tìm thấy hồ sơ tài khoản.')
+        if (active) setProfile(data as AccountProfile)
+      } catch (err) {
+        console.error('Lỗi tải hồ sơ tài khoản:', err)
+        if (active) {
+          setProfile(null)
+          setProfileError(
+            err instanceof Error
+              ? `Không tải được hạng tài khoản: ${err.message}`
+              : 'Đã xảy ra lỗi khi tải hạng tài khoản.',
+          )
+        }
+      } finally {
+        if (active) setProfileLoading(false)
+      }
+    }
+
+    void loadProfile()
+    return () => {
+      active = false
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (checking || profileLoading) return
     const loadDocuments = async () => {
       try {
         const { data: docRows, error: documentError } = await supabase
           .from('law_documents')
-          .select('id, code, title, short_title')
+          .select('id, code, title, short_title, premium_only, last_updated_at, new_questions_count, update_status')
           .order('code', { ascending: true })
 
         if (documentError) {
@@ -175,6 +239,10 @@ export default function Home() {
 
         const cards = await Promise.all(
           docs.map(async (doc): Promise<DocumentCard> => {
+            if (doc.premium_only && !isPremiumUser) {
+              return { doc, questionCount: 0, examCount: 0 }
+            }
+
             const { count, error: countError } = await supabase
               .from('questions')
               .select('id', { count: 'exact', head: true })
@@ -206,7 +274,7 @@ export default function Home() {
       }
     }
     loadDocuments()
-  }, [checking])
+  }, [checking, isPremiumUser, profileLoading])
 
   useEffect(() => {
     if (!session) return
@@ -368,12 +436,38 @@ export default function Home() {
               </svg>
             </div>
             <div className="min-w-0">
-              <h1 className="max-w-[118px] truncate text-sm font-bold leading-tight text-slate-900 sm:max-w-none sm:text-base">Ôn Thi Mỗi Ngày</h1>
+              <h1 className="max-w-[90px] truncate text-sm font-bold leading-tight text-slate-900 sm:max-w-none sm:text-base">Ôn Thi Mỗi Ngày</h1>
               <p className="hidden text-xs text-slate-500 sm:block">Web dành cho công chức, viên chức</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <span className="text-sm text-slate-500 hidden md:block max-w-[200px] truncate">{session?.user.email}</span>
+            <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+              <span className="hidden max-w-[48px] truncate text-[10px] text-slate-600 min-[360px]:inline sm:max-w-[180px] sm:text-sm" title={accountName}>
+                {accountName}
+              </span>
+              {profileLoading ? (
+                <span aria-label="Đang tải hạng tài khoản" className="h-6 w-10 animate-pulse rounded-full bg-slate-100" />
+              ) : profileError ? (
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500 sm:text-xs" title={profileError}>
+                  —
+                </span>
+              ) : isPremiumUser ? (
+                <span
+                  aria-label="Tài khoản Premium"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-1 text-[10px] font-bold text-emerald-700 sm:px-2.5 sm:text-xs"
+                  title="Tài khoản Premium"
+                >
+                  <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.78-9.97a.75.75 0 00-1.06-1.06L9 10.69 7.28 8.97a.75.75 0 10-1.06 1.06l2.25 2.25a.75.75 0 001.06 0l4.25-4.25z" clipRule="evenodd" />
+                  </svg>
+                  Premium
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600 sm:px-2.5 sm:text-xs">
+                  Free
+                </span>
+              )}
+            </div>
             <a
               href="/history"
               aria-label="Lịch sử thi"
@@ -540,6 +634,11 @@ export default function Home() {
             {loadError}
           </div>
         )}
+        {profileError && (
+          <div role="alert" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-800">
+            {profileError} Văn bản Premium sẽ tiếp tục bị khóa cho đến khi quyền tài khoản được xác minh.
+          </div>
+        )}
 
         {!loadError && documents.length === 0 && (
           <div className="text-center py-16">
@@ -568,14 +667,18 @@ export default function Home() {
         {visibleDocuments.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {visibleDocuments.map((item, index) => {
-              const isUnavailable = item.questionCount === 0 || item.examCount === 0
+              const isLocked = item.doc.premium_only && !isPremiumUser
+              const isUnavailable = !isLocked && (item.questionCount === 0 || item.examCount === 0)
+              const updateStatus = getUpdateStatus(item.doc.update_status)
 
               return (
                 <div
                   key={item.doc.id}
-                  aria-disabled={isUnavailable}
+                  aria-disabled={isUnavailable || isLocked}
                   className={`group rounded-2xl border flex flex-col overflow-hidden transition-all duration-200 ${
-                    isUnavailable
+                    isLocked
+                      ? 'cursor-not-allowed border-amber-200 bg-amber-50/60 shadow-none'
+                      : isUnavailable
                       ? 'cursor-not-allowed border-slate-200 bg-slate-100 shadow-none opacity-70'
                       : `bg-white shadow-sm hover:shadow-lg hover:-translate-y-0.5 ${DOCUMENT_CARD_BORDER_COLORS[index % DOCUMENT_CARD_BORDER_COLORS.length]}`
                   }`}
@@ -583,22 +686,33 @@ export default function Home() {
                   <div className="p-5 flex-1">
                     <div className="flex items-start gap-3 mb-4">
                       <div className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center ${
-                        isUnavailable
+                        isLocked
+                          ? 'bg-amber-100'
+                          : isUnavailable
                           ? 'bg-slate-300'
                           : 'bg-gradient-to-br from-emerald-500 to-teal-500 shadow-sm shadow-emerald-200'
                       }`}>
-                        <svg xmlns="http://www.w3.org/2000/svg" className={`w-5 h-5 ${isUnavailable ? 'text-slate-500' : 'text-white'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <svg xmlns="http://www.w3.org/2000/svg" className={`w-5 h-5 ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-white'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
                       </div>
                       <div className="min-w-0">
-                        <span className={`mb-1.5 inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                          isUnavailable
-                            ? 'border-slate-200 bg-slate-200/70 text-slate-500'
-                            : 'border-emerald-100 bg-emerald-50 text-emerald-700'
-                        }`}>
-                          {item.doc.code}
-                        </span>
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                            isLocked
+                              ? 'border-amber-200 bg-amber-100 text-amber-800'
+                              : isUnavailable
+                                ? 'border-slate-200 bg-slate-200/70 text-slate-500'
+                                : 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                          }`}>
+                            {item.doc.code}
+                          </span>
+                          {item.doc.premium_only && (
+                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                              Premium
+                            </span>
+                          )}
+                        </div>
                         <h4 className={`break-words text-sm font-semibold leading-snug ${isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>
                           {item.doc.short_title || item.doc.title}
                         </h4>
@@ -607,22 +721,44 @@ export default function Home() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className={`rounded-xl border px-3 py-2.5 text-center ${
-                        isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-slate-100 bg-slate-50'
+                        isLocked ? 'border-amber-200 bg-white/70' : isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-slate-100 bg-slate-50'
                       }`}>
-                        <p className={`text-lg font-bold ${isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>{item.questionCount}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
+                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>{isLocked ? '🔒' : item.questionCount}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{isLocked ? 'Nội dung Premium' : 'Câu hỏi'}</p>
                       </div>
                       <div className={`rounded-xl border px-3 py-2.5 text-center ${
-                        isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-teal-100 bg-teal-50/70'
+                        isLocked ? 'border-amber-200 bg-white/70' : isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-teal-100 bg-teal-50/70'
                       }`}>
-                        <p className={`text-lg font-bold ${isUnavailable ? 'text-slate-500' : 'text-teal-700'}`}>{item.examCount}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
+                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-teal-700'}`}>{isLocked ? '—' : item.examCount}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{isLocked ? 'Mở với Premium' : 'Đề thi'}</p>
                       </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span>
+                        Cập nhật: {item.doc.last_updated_at
+                          ? new Date(item.doc.last_updated_at).toLocaleDateString('vi-VN')
+                          : 'Chưa ghi nhận'}
+                      </span>
+                      <span className={item.doc.new_questions_count > 0 ? 'font-semibold text-emerald-700' : ''}>
+                        {item.doc.new_questions_count > 0
+                          ? `+${item.doc.new_questions_count} câu mới`
+                          : 'Chưa có câu mới'}
+                      </span>
+                      <span className={`rounded-full px-2 py-0.5 font-medium ${updateStatus.className}`}>
+                        {updateStatus.label}
+                      </span>
                     </div>
                   </div>
 
                   <div className="px-5 pb-5">
-                    {isUnavailable ? (
+                    {isLocked ? (
+                      <span
+                        aria-label={`${item.doc.short_title || item.doc.title} chỉ dành cho tài khoản Premium`}
+                        className="block w-full cursor-not-allowed rounded-xl border border-amber-200 bg-amber-100 py-2.5 text-center text-sm font-semibold text-amber-800"
+                      >
+                        🔒 Chỉ dành cho Premium
+                      </span>
+                    ) : isUnavailable ? (
                       <span
                         aria-label={`${item.doc.short_title || item.doc.title} chưa có câu hỏi và đề thi`}
                         className="block w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-200 py-2.5 text-center text-sm font-semibold text-slate-500"
