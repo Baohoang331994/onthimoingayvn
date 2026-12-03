@@ -19,14 +19,31 @@ export default function LoginPage() {
     setLoading(true)
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
 
       if (error) {
         setError('Email hoặc mật khẩu không đúng')
         return
       }
 
-      router.push('/')
+      const { error: loginEventError } = await supabase.rpc('record_current_user_login')
+      if (loginEventError) {
+        console.error('Không ghi nhận được lượt đăng nhập trong thống kê:', loginEventError)
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('is_admin')
+        .eq('id', data.user.id)
+        .maybeSingle()
+
+      if (profileError) {
+        console.error('Lỗi kiểm tra quyền quản trị:', profileError)
+        setError('Đăng nhập thành công nhưng chưa thể xác minh quyền quản trị. Hãy kiểm tra cấu hình Supabase.')
+        return
+      }
+
+      router.push(profile?.is_admin ? '/admin' : '/')
       router.refresh()
     } catch (err) {
       console.error('Lỗi đăng nhập:', err)

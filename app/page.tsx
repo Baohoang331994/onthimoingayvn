@@ -80,6 +80,8 @@ type Announcement = {
   title: string
   message: string
   target_user_id: string | null
+  user_request_id: string | null
+  read_at: string | null
 }
 
 function AnnouncementMessage({ message }: { message: string }) {
@@ -149,6 +151,9 @@ export default function Home() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [announcementsLoading, setAnnouncementsLoading] = useState(true)
   const [announcementsError, setAnnouncementsError] = useState('')
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState<Announcement | null>(null)
+  const [announcementActionError, setAnnouncementActionError] = useState('')
+  const [markingAnnouncementRead, setMarkingAnnouncementRead] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [requestType, setRequestType] = useState<'feedback' | 'exam_request'>('feedback')
@@ -342,12 +347,18 @@ export default function Home() {
       try {
         const { data, error } = await supabase
           .from('announcements')
-          .select('id, title, message, target_user_id')
+          .select('id, title, message, target_user_id, user_request_id, read_at')
           .eq('is_active', true)
           .order('created_at', { ascending: false })
 
         if (error) throw error
-        if (active) setAnnouncements((data ?? []) as Announcement[])
+        if (active) {
+          setAnnouncements(
+            ((data ?? []) as Announcement[]).filter(
+              (announcement) => !announcement.target_user_id || !announcement.read_at,
+            ),
+          )
+        }
       } catch (err) {
         console.error('Lỗi tải thông báo:', err)
         if (active) {
@@ -367,6 +378,29 @@ export default function Home() {
       active = false
     }
   }, [session])
+
+  const markAnnouncementRead = async (announcement: Announcement) => {
+    setAnnouncementActionError('')
+    setMarkingAnnouncementRead(true)
+    try {
+      const { error } = await supabase.rpc('mark_private_announcement_read', {
+        target_announcement_id: announcement.id,
+      })
+      if (error) throw error
+
+      setAnnouncements((current) => current.filter((item) => item.id !== announcement.id))
+      setSelectedAnnouncement(null)
+    } catch (error) {
+      console.error('Lỗi xác nhận đã đọc thông báo:', error)
+      setAnnouncementActionError(
+        error instanceof Error
+          ? `Không thể xác nhận đã đọc: ${error.message}`
+          : 'Đã xảy ra lỗi khi xác nhận đã đọc thông báo.',
+      )
+    } finally {
+      setMarkingAnnouncementRead(false)
+    }
+  }
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -523,7 +557,21 @@ export default function Home() {
                         {announcement.target_user_id ? 'Thông báo riêng' : 'Thông báo chung'}
                       </span>
                     </div>
-                    <AnnouncementMessage message={announcement.message} />
+                    {announcement.target_user_id ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnnouncementActionError('')
+                          setSelectedAnnouncement(announcement)
+                        }}
+                        className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl border border-sky-200 bg-white/80 px-3 py-3 text-left text-sm font-medium text-sky-900 transition hover:border-sky-400 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                      >
+                        <span className="line-clamp-2">{announcement.user_request_id ? 'Quản trị viên đã phản hồi yêu cầu của bạn. Nhấn để đọc toàn bộ.' : 'Nhấn để đọc toàn bộ thông báo riêng.'}</span>
+                        <span className="shrink-0 rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-bold text-white">Đọc</span>
+                      </button>
+                    ) : (
+                      <AnnouncementMessage message={announcement.message} />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -531,6 +579,51 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {selectedAnnouncement && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="private-announcement-title"
+            className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-7"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <span className="inline-flex rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">Thông báo riêng</span>
+                <h2 id="private-announcement-title" className="mt-3 text-xl font-bold text-slate-900">{selectedAnnouncement.title}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedAnnouncement(null)}
+                aria-label="Đóng thông báo"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-500 transition hover:bg-slate-200"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-5 max-h-[50vh] overflow-y-auto whitespace-pre-line rounded-2xl bg-slate-50 p-4 text-sm leading-7 text-slate-700 sm:p-5">
+              {selectedAnnouncement.message}
+            </div>
+            {announcementActionError && (
+              <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {announcementActionError}
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">Sau khi xác nhận, thông báo này sẽ được ẩn khỏi danh sách.</p>
+              <button
+                type="button"
+                disabled={markingAnnouncementRead}
+                onClick={() => void markAnnouncementRead(selectedAnnouncement)}
+                className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {markingAnnouncementRead ? 'Đang xác nhận...' : 'Đã đọc'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Main */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">

@@ -30,6 +30,22 @@ Run `supabase/leaderboard.sql` in the Supabase SQL Editor to enable the leaderbo
 
 Run `supabase/question_reports.sql` in the Supabase SQL Editor to enable reporting incorrect questions. Learners can report the current question during an exam or a wrong answer on the result page; report text is required. Reports include the law, question, selected answer when available, and current expected answer. Row-level security lets each learner submit reports and read only their own.
 
+## Admin dashboard
+
+Run `supabase/premium_documents.sql`, `supabase/question_reports.sql`, `supabase/user_requests.sql`, and `supabase/announcements.sql` first if they have not already been applied. Then run (or rerun after dashboard updates) `supabase/admin.sql` in the Supabase SQL Editor. The admin dashboard at `/admin` includes daily registration, unique daily logins, study, report, and request charts; report and request triage; announcements; document access settings; Premium account management; and the question editor with `.xlsx` template, export, add, and update flows. Admin replies to requests create private notifications. The learner can open and mark each notification as read, and the dashboard records when it was viewed.
+
+Login statistics begin after this migration is applied and count each account at most once per UTC day. Premium activation dates are recorded from the time this migration runs. Existing Premium accounts without historical activation data are initialized at migration time; subsequent grants and removals are tracked automatically. The dashboard shows the number of active Premium accounts beyond 30 days and flags them on the account list.
+
+Grant administrator access only from the Supabase SQL Editor after the migration, replacing the email with the intended account:
+
+```sql
+update public.profiles
+set is_admin = true
+where email = 'admin@example.com';
+```
+
+The login page routes administrator accounts to `/admin`. The role cannot be granted or changed from the browser; dashboard data and write operations are protected by database policies and admin-only RPC functions.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
