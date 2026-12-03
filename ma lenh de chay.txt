@@ -5,7 +5,7 @@ npm.cmd run dev
 
 Cập nhập dự án:
 git add .
-git commit -m "Thay đổi chức năng báo lỗi"
+git commit -m "Thêm chức năng admin"
 git push
 hoặc
 git push -u origin main

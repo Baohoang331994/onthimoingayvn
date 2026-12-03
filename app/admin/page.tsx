@@ -121,6 +121,14 @@ function getPremiumDays(value: string | null) {
   return Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000))
 }
 
+function isPremiumOver30Days(profile: AccountProfile) {
+  return Boolean(
+    profile.is_premium
+    && profile.premium_activated_at
+    && Date.parse(profile.premium_activated_at) < Date.now() - 30 * 86_400_000,
+  )
+}
+
 function getProfileName(profile: AccountProfile | undefined) {
   return profile?.full_name?.trim() || profile?.email || 'Người dùng'
 }
@@ -154,6 +162,8 @@ export default function AdminPage() {
   const [userSearch, setUserSearch] = useState('')
   const [announcementTitle, setAnnouncementTitle] = useState('')
   const [announcementMessage, setAnnouncementMessage] = useState('')
+  const [announcementAudience, setAnnouncementAudience] = useState<'general' | 'private'>('general')
+  const [announcementTarget, setAnnouncementTarget] = useState('')
 
   useEffect(() => {
     let active = true
@@ -230,6 +240,8 @@ export default function AdminPage() {
         supabase
           .from('profiles')
           .select('id, email, full_name, is_premium, premium_activated_at')
+          .order('is_premium', { ascending: false })
+          .order('premium_activated_at', { ascending: true, nullsFirst: false })
           .order('email', { ascending: true })
           .limit(200),
       ])
@@ -356,6 +368,26 @@ export default function AdminPage() {
     )
   }, [profiles, userSearch])
 
+  const sortedProfiles = useMemo(
+    () => [...filteredProfiles].sort((a, b) => {
+      const aNeedsReview = isPremiumOver30Days(a)
+      const bNeedsReview = isPremiumOver30Days(b)
+      if (aNeedsReview !== bNeedsReview) return aNeedsReview ? -1 : 1
+      if (aNeedsReview && bNeedsReview) {
+        return Date.parse(a.premium_activated_at!) - Date.parse(b.premium_activated_at!)
+      }
+      return 0
+    }),
+    [filteredProfiles],
+  )
+
+  const premiumReviewProfiles = useMemo(
+    () => profiles
+      .filter(isPremiumOver30Days)
+      .sort((a, b) => Date.parse(a.premium_activated_at!) - Date.parse(b.premium_activated_at!)),
+    [profiles],
+  )
+
   const runAction = async (key: string, successMessage: string, action: () => Promise<void>) => {
     setBusyKey(key)
     setActionError('')
@@ -405,14 +437,64 @@ export default function AdminPage() {
     event.preventDefault()
     const title = announcementTitle.trim()
     const message = announcementMessage.trim()
-    if (!title || !message) return
+    const target = announcementTarget.trim()
+    if (!title || !message) {
+      setActionError('Vui lòng nhập tiêu đề và nội dung thông báo.')
+      return
+    }
+    if (announcementAudience === 'private' && !target) {
+      setActionError('Vui lòng nhập UUID hoặc email chính xác của người nhận.')
+      return
+    }
 
-    await runAction('announcement-create', 'Thông báo đã được đăng.', async () => {
-      const { error } = await supabase.from('announcements').insert({ title, message })
-      if (error) throw error
-      setAnnouncementTitle('')
-      setAnnouncementMessage('')
-    })
+    await runAction(
+      'announcement-create',
+      announcementAudience === 'private' ? 'Thông báo riêng đã được gửi.' : 'Thông báo chung đã được đăng.',
+      async () => {
+        let targetUserId: string | null = null
+        if (announcementAudience === 'private') {
+          const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+          if (uuidPattern.test(target)) {
+            const { data, error } = await supabase
+              .from('profiles')
+              .select('id')
+              .eq('id', target)
+              .maybeSingle()
+            if (error) throw error
+            if (!data) throw new Error('Không tìm thấy tài khoản có UUID này.')
+            targetUserId = data.id
+          } else {
+            if (!target.includes('@')) {
+              throw new Error('Nhập UUID hợp lệ hoặc email chính xác của người nhận.')
+            }
+            const emailPattern = target.replace(/[\\%_]/g, '\\$&')
+            const { data, error } = await supabase
+              .from('profiles')
+              .select('id, email')
+              .ilike('email', emailPattern)
+              .limit(5)
+            if (error) throw error
+            const matches = (data ?? []).filter(
+              (profile) => profile.email?.trim().toLocaleLowerCase('en-US') === target.toLocaleLowerCase('en-US'),
+            )
+            if (matches.length !== 1) {
+              throw new Error(matches.length === 0
+                ? 'Không tìm thấy tài khoản có email này.'
+                : 'Có nhiều tài khoản trùng email; hãy gửi bằng UUID.')
+            }
+            targetUserId = matches[0].id
+          }
+        }
+
+        const { error } = await supabase
+          .from('announcements')
+          .insert({ title, message, target_user_id: targetUserId })
+        if (error) throw error
+        setAnnouncementTitle('')
+        setAnnouncementMessage('')
+        setAnnouncementTarget('')
+      },
+    )
   }
 
   const updateAnnouncement = (announcement: Announcement, patch: { is_active?: boolean } | 'delete') =>
@@ -475,7 +557,7 @@ export default function AdminPage() {
   }
 
   const pageTitle = TABS.find((tab) => tab.id === activeTab)?.label ?? 'Tổng quan'
-  const generalAnnouncements = announcements.filter((announcement) => !announcement.user_request_id)
+  const managedAnnouncements = announcements.filter((announcement) => !announcement.user_request_id)
 
   return (
     <div className="min-h-screen bg-[#f4f7f6] text-slate-800">
@@ -594,7 +676,8 @@ export default function AdminPage() {
               </div>
 
               <DailyActivityChart data={dailyActivity} loading={dataLoading} />
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <section className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="font-bold text-slate-900">Hàng đợi hỗ trợ</h2>
@@ -616,6 +699,42 @@ export default function AdminPage() {
                       <ProgressBar value={stats.openRequests} total={stats.totalRequests} color="bg-blue-500" />
                     </button>
                   </div>
+                </div>
+                <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-bold text-slate-900">Premium cần rà soát</h2>
+                      <p className="mt-1 text-sm text-slate-500">Tài khoản đã Premium trên 30 ngày.</p>
+                    </div>
+                    <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{stats.premiumOver30Days} tài khoản</span>
+                  </div>
+                  {premiumReviewProfiles.length === 0 ? (
+                    <p className="mt-5 rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">Chưa có tài khoản nào cần rà soát.</p>
+                  ) : (
+                    <div className="mt-3 divide-y divide-slate-100">
+                      {premiumReviewProfiles.slice(0, 5).map((profile) => (
+                        <div key={profile.id} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-800">{getProfileName(profile)}</p>
+                            <p className="truncate text-xs text-slate-500">{profile.email || profile.id}</p>
+                          </div>
+                          <span className="shrink-0 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800">
+                            {getPremiumDays(profile.premium_activated_at)} ngày
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    onClick={() => {
+                      setUserSearch('')
+                      setActiveTab('users')
+                    }}
+                    className="mt-3 w-full rounded-xl border border-amber-200 px-3 py-2.5 text-xs font-bold text-amber-900 transition hover:bg-amber-50"
+                  >
+                    Mở danh sách tài khoản
+                  </button>
+                </div>
               </section>
               <section className="grid gap-5 lg:grid-cols-2">
                 <RecentReports reports={reports.slice(0, 4)} profilesById={profilesById} onOpen={() => setActiveTab('reports')} />
@@ -736,25 +855,66 @@ export default function AdminPage() {
           {activeTab === 'announcements' && (
             <section className="grid items-start gap-5 xl:grid-cols-[0.8fr_1.2fr]">
               <form onSubmit={(event) => void createAnnouncement(event)} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">Tạo thông báo chung</p>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">Tạo thông báo</p>
                 <h2 className="mt-2 text-lg font-bold text-slate-900">Gửi nội dung đến học viên</h2>
+                <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setAnnouncementAudience('general')}
+                    aria-pressed={announcementAudience === 'general'}
+                    className={`rounded-lg px-3 py-2.5 text-xs font-bold transition ${announcementAudience === 'general' ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    Thông báo chung
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnnouncementAudience('private')}
+                    aria-pressed={announcementAudience === 'private'}
+                    className={`rounded-lg px-3 py-2.5 text-xs font-bold transition ${announcementAudience === 'private' ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    Gửi riêng
+                  </button>
+                </div>
+                {announcementAudience === 'private' && (
+                  <>
+                    <label className="mt-4 block text-xs font-semibold text-slate-600" htmlFor="announcement-target">UUID hoặc email người nhận</label>
+                    <input
+                      id="announcement-target"
+                      required
+                      maxLength={254}
+                      value={announcementTarget}
+                      onChange={(event) => setAnnouncementTarget(event.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-emerald-500"
+                      placeholder="UUID hoặc ten@gmail.com"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                    />
+                    <p className="mt-1.5 text-xs leading-5 text-slate-500">Email được đối chiếu chính xác, không tìm theo một phần tên.</p>
+                  </>
+                )}
                 <label className="mt-5 block text-xs font-semibold text-slate-600" htmlFor="announcement-title">Tiêu đề</label>
                 <input id="announcement-title" required maxLength={160} value={announcementTitle} onChange={(event) => setAnnouncementTitle(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-emerald-500" placeholder="Ví dụ: Lịch bảo trì hệ thống" />
                 <label className="mt-4 block text-xs font-semibold text-slate-600" htmlFor="announcement-message">Nội dung</label>
-                <textarea id="announcement-message" required rows={5} value={announcementMessage} onChange={(event) => setAnnouncementMessage(event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500" placeholder="Nhập nội dung thông báo..." />
-                <button disabled={busyKey === 'announcement-create'} className="mt-4 w-full rounded-xl bg-[#102c2b] px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-900 disabled:opacity-50">{busyKey === 'announcement-create' ? 'Đang đăng...' : 'Đăng thông báo'}</button>
+                <textarea id="announcement-message" required maxLength={3000} rows={5} value={announcementMessage} onChange={(event) => setAnnouncementMessage(event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500" placeholder="Nhập nội dung thông báo..." />
+                <button disabled={busyKey === 'announcement-create'} className="mt-4 w-full rounded-xl bg-[#102c2b] px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-900 disabled:opacity-50">{busyKey === 'announcement-create' ? 'Đang gửi...' : announcementAudience === 'private' ? 'Gửi thông báo riêng' : 'Đăng thông báo chung'}</button>
               </form>
               <div className="space-y-3">
-                <SectionIntro title="Thông báo đã đăng" description="Có thể ẩn/hiện hoặc xóa thông báo." count={`${generalAnnouncements.length} mục`} />
-                {generalAnnouncements.length === 0 ? <EmptyState text="Chưa có thông báo." /> : generalAnnouncements.map((announcement) => (
+                <SectionIntro title="Thông báo đã đăng" description="Có thể ẩn/hiện hoặc xóa thông báo chung và thông báo riêng." count={`${managedAnnouncements.length} mục`} />
+                {managedAnnouncements.length === 0 ? <EmptyState text="Chưa có thông báo." /> : managedAnnouncements.map((announcement) => (
                   <article key={announcement.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-slate-900">{announcement.title}</h3>
+                          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${announcement.target_user_id ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>{announcement.target_user_id ? 'Thông báo riêng' : 'Thông báo chung'}</span>
                           <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${announcement.is_active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>{announcement.is_active ? 'Đang hiển thị' : 'Đã ẩn'}</span>
                         </div>
                         <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{announcement.message}</p>
+                        {announcement.target_user_id && (
+                          <p className="mt-2 break-all text-xs text-blue-800">
+                            Người nhận: {profilesById.get(announcement.target_user_id)?.email || profilesById.get(announcement.target_user_id)?.full_name || announcement.target_user_id}
+                          </p>
+                        )}
                         <p className="mt-3 text-xs text-slate-400">{formatDate(announcement.created_at)}</p>
                       </div>
                       <div className="flex shrink-0 flex-col gap-2">
@@ -811,7 +971,7 @@ export default function AdminPage() {
                 <input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Tìm email, tên hoặc ID..." aria-label="Tìm tài khoản" className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 sm:w-72" />
               </div>
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                {filteredProfiles.length === 0 ? <EmptyState text="Không tìm thấy tài khoản phù hợp." /> : filteredProfiles.map((profile) => (
+                {sortedProfiles.length === 0 ? <EmptyState text="Không tìm thấy tài khoản phù hợp." /> : sortedProfiles.map((profile) => (
                   <div key={profile.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 last:border-b-0 sm:px-5">
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600">{(profile.full_name?.[0] || profile.email?.[0] || '?').toUpperCase()}</div>
@@ -825,8 +985,8 @@ export default function AdminPage() {
                         {profile.is_premium && (() => {
                           const premiumDays = getPremiumDays(profile.premium_activated_at)
                           return (
-                            <span className={`rounded-xl px-3 py-2 text-xs font-semibold ${premiumDays !== null && premiumDays > 30 ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
-                              {premiumDays === null ? 'Chưa ghi nhận ngày kích hoạt' : `Premium ${premiumDays} ngày${premiumDays > 30 ? ' · Quá 30 ngày' : ''}`}
+                            <span className={`rounded-xl px-3 py-2 text-xs font-semibold ${isPremiumOver30Days(profile) ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+                              {premiumDays === null ? 'Chưa ghi nhận ngày kích hoạt' : `Premium ${premiumDays} ngày${isPremiumOver30Days(profile) ? ' · Quá 30 ngày' : ''}`}
                             </span>
                           )
                         })()}
