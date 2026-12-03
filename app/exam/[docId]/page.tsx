@@ -23,6 +23,7 @@ type Selection = { type: 'exam'; index: number } | { type: 'random' } | null
 type AnswerLetter = 'A' | 'B' | 'C' | 'D'
 type OptionKey = `option_${Lowercase<AnswerLetter>}`
 type ExamQuestion = Question & { originalAnswerByLetter: Record<AnswerLetter, AnswerLetter> }
+type QuestionReportType = 'wrong_answer' | 'question_error' | 'unclear' | 'other'
 
 const ANSWER_LETTERS: AnswerLetter[] = ['A', 'B', 'C', 'D']
 const QUESTIONS_PER_EXAM = 50
@@ -122,6 +123,14 @@ function ExamContent() {
   const [previewMode, setPreviewMode] = useState(false)
   const [showPreviewNotice, setShowPreviewNotice] = useState(false)
   const [previewedQuestionIds, setPreviewedQuestionIds] = useState<Set<number>>(new Set())
+  const [savedExamSessionId, setSavedExamSessionId] = useState<number | null>(null)
+  const [reportQuestionId, setReportQuestionId] = useState<number | null>(null)
+  const [reportType, setReportType] = useState<QuestionReportType>('wrong_answer')
+  const [reportDetails, setReportDetails] = useState('')
+  const [reportingQuestion, setReportingQuestion] = useState(false)
+  const [reportError, setReportError] = useState('')
+  const [reportSuccess, setReportSuccess] = useState(false)
+  const [reportedQuestionIds, setReportedQuestionIds] = useState<Set<number>>(new Set())
   const remainingTimeRef = useRef(0)
   const hasSubmittedRef = useRef(false)
   const submitRef = useRef<() => void>(() => {})
@@ -263,6 +272,12 @@ function ExamContent() {
     hasSubmittedRef.current = false
     setSaveError('')
     setPreviewedQuestionIds(new Set())
+    setSavedExamSessionId(null)
+    setReportQuestionId(null)
+    setReportDetails('')
+    setReportError('')
+    setReportSuccess(false)
+    setReportedQuestionIds(new Set())
     setPhase('exam')
   }
 
@@ -323,6 +338,7 @@ function ExamContent() {
       if (sessionErr) throw sessionErr
       if (!sessionRow) throw new Error('Không nhận được mã bài thi đã lưu.')
       sessionSaved = true
+      setSavedExamSessionId(sessionRow.id)
 
       const answerRows = examQuestions.map((q) => {
         const selectedAnswer = answers.get(q.id)
@@ -357,6 +373,52 @@ function ExamContent() {
       next.set(questionId, answer)
       return next
     })
+  }
+
+  const submitQuestionReport = async (question: ExamQuestion, selectedAnswer: AnswerLetter | null) => {
+    if (!reportDetails.trim()) {
+      setReportError('Vui lòng nhập nội dung báo cáo trước khi gửi.')
+      return
+    }
+    if (!session) {
+      setReportError('Phiên đăng nhập không còn hoạt động. Vui lòng đăng nhập lại để gửi báo cáo.')
+      return
+    }
+    const expectedAnswer = question.originalAnswerByLetter[question.correct_answer as AnswerLetter]
+    if (!expectedAnswer) {
+      setReportError('Không xác định được đáp án hiện tại của câu này. Vui lòng thử lại sau.')
+      return
+    }
+
+    setReportingQuestion(true)
+    setReportError('')
+    try {
+      const { error } = await supabase.from('question_reports').insert({
+        user_id: session.user.id,
+        law_document_id: docId,
+        law_document_title: docTitle,
+        question_id: question.id,
+        question_text: question.question_text,
+        exam_session_id: savedExamSessionId,
+        selected_answer: selectedAnswer ? question.originalAnswerByLetter[selectedAnswer] : null,
+        expected_answer: expectedAnswer,
+        report_type: reportType,
+        details: reportDetails.trim(),
+      })
+
+      if (error) throw error
+      setReportedQuestionIds((current) => new Set(current).add(question.id))
+      if (phase === 'exam') {
+        setReportSuccess(true)
+      } else {
+        setReportQuestionId(null)
+      }
+    } catch (error) {
+      console.error('Lỗi gửi báo cáo câu hỏi:', error)
+      setReportError(error instanceof Error ? error.message : 'Không gửi được báo cáo. Vui lòng thử lại.')
+    } finally {
+      setReportingQuestion(false)
+    }
   }
 
   const formatTime = (seconds: number) => {
@@ -661,6 +723,25 @@ function ExamContent() {
                 )
               })}
             </div>
+            <div className="mt-5 border-t border-gray-100 pt-4">
+              {reportedQuestionIds.has(q.id) ? (
+                <p role="status" className="text-sm font-medium text-emerald-700">Đã gửi báo lỗi câu này.</p>
+              ) : (
+                <button
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                  onClick={() => {
+                    setReportQuestionId(q.id)
+                    setReportType('question_error')
+                    setReportDetails('')
+                    setReportError('')
+                    setReportSuccess(false)
+                  }}
+                  type="button"
+                >
+                  Báo lỗi câu hỏi
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Điều hướng */}
@@ -727,6 +808,104 @@ function ExamContent() {
             </section>
           )}
         </main>
+        {reportQuestionId === q.id && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4">
+            <section
+              aria-labelledby="question-report-title"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
+              role="dialog"
+            >
+              {reportSuccess ? (
+                <div className="text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-2xl font-bold text-emerald-700">✓</div>
+                  <h2 className="mt-3 text-lg font-bold text-slate-900" id="question-report-title">Đã nhận báo cáo</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    Báo lỗi câu {currentIndex + 1} của văn bản {docTitle} đã được gửi. Cảm ơn bạn đã giúp chúng tôi rà soát nội dung.
+                  </p>
+                  <button
+                    className="mt-5 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+                    onClick={() => {
+                      setReportQuestionId(null)
+                      setReportDetails('')
+                      setReportError('')
+                      setReportSuccess(false)
+                    }}
+                    type="button"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-rose-700">Báo lỗi câu hỏi</p>
+                  <h2 className="mt-1 text-lg font-bold text-slate-900" id="question-report-title">
+                    Câu {currentIndex + 1} · {docTitle}
+                  </h2>
+                  <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">{q.question_text}</p>
+                  <form
+                    className="mt-4 space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void submitQuestionReport(q, currentAnswer ?? null)
+                    }}
+                  >
+                    <label className="block text-sm font-medium text-slate-700">
+                      Loại lỗi
+                      <select
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                        value={reportType}
+                        onChange={(event) => setReportType(event.target.value as QuestionReportType)}
+                      >
+                        <option value="wrong_answer">Đáp án được đánh dấu có thể sai</option>
+                        <option value="question_error">Nội dung câu hỏi có lỗi</option>
+                        <option value="unclear">Câu hỏi hoặc đáp án chưa rõ</option>
+                        <option value="other">Lỗi khác</option>
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Nội dung báo cáo <span className="text-rose-600">*</span>
+                      <textarea
+                        autoFocus
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                        maxLength={1000}
+                        minLength={1}
+                        required
+                        rows={4}
+                        value={reportDetails}
+                        onChange={(event) => setReportDetails(event.target.value)}
+                        placeholder="Mô tả lỗi của câu hỏi hoặc đáp án..."
+                      />
+                    </label>
+                    <p className="text-xs text-slate-500">Báo cáo được gắn với câu hỏi và văn bản luật để tiện kiểm tra.</p>
+                    {reportError && <p role="alert" className="text-sm text-rose-700">{reportError}</p>}
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                        onClick={() => {
+                          setReportQuestionId(null)
+                          setReportDetails('')
+                          setReportError('')
+                          setReportSuccess(false)
+                        }}
+                        type="button"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={reportingQuestion || !reportDetails.trim()}
+                        type="submit"
+                      >
+                        {reportingQuestion ? 'Đang gửi...' : 'Gửi báo cáo'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </section>
+          </div>
+        )}
       </div>
     )
   }
@@ -847,6 +1026,86 @@ function ExamContent() {
                   <div className="ml-10 rounded-lg bg-teal-50 border border-teal-100 px-4 py-3">
                     <p className="text-xs font-semibold text-teal-700 mb-1">💡 Giải thích</p>
                     <p className="text-sm text-teal-900 leading-relaxed">{q.explanation}</p>
+                  </div>
+                )}
+
+                {!isCorrect && !isSkipped && (
+                  <div className="ml-10 mt-3">
+                    {reportedQuestionIds.has(q.id) ? (
+                      <p role="status" className="text-sm font-medium text-emerald-700">Đã gửi báo cáo câu hỏi này. Cảm ơn bạn!</p>
+                    ) : reportQuestionId === q.id ? (
+                      <form
+                        className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void submitQuestionReport(q, userAnswer)
+                        }}
+                      >
+                        <p className="text-sm font-semibold text-slate-800">
+                          Báo lỗi câu {idx + 1} trong văn bản: {docTitle}
+                        </p>
+                        <label className="block text-sm text-slate-700">
+                          Loại lỗi
+                          <select
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                            value={reportType}
+                            onChange={(event) => setReportType(event.target.value as QuestionReportType)}
+                          >
+                            <option value="wrong_answer">Đáp án được đánh dấu có thể sai</option>
+                            <option value="question_error">Nội dung câu hỏi có lỗi</option>
+                            <option value="unclear">Câu hỏi hoặc đáp án chưa rõ</option>
+                            <option value="other">Lỗi khác</option>
+                          </select>
+                        </label>
+                        <label className="block text-sm text-slate-700">
+                          Nội dung báo cáo <span className="text-rose-600">*</span>
+                          <textarea
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                            maxLength={1000}
+                            minLength={1}
+                            required
+                            rows={3}
+                            value={reportDetails}
+                            onChange={(event) => setReportDetails(event.target.value)}
+                            placeholder="Mô tả điểm chưa đúng để người biên tập kiểm tra..."
+                          />
+                        </label>
+                        {reportError && <p role="alert" className="text-sm text-rose-700">{reportError}</p>}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            disabled={reportingQuestion || !reportDetails.trim()}
+                            type="submit"
+                          >
+                            {reportingQuestion ? 'Đang gửi...' : 'Gửi báo cáo'}
+                          </button>
+                          <button
+                            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                            onClick={() => {
+                              setReportQuestionId(null)
+                              setReportDetails('')
+                              setReportError('')
+                            }}
+                            type="button"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button
+                        className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50"
+                        onClick={() => {
+                          setReportQuestionId(q.id)
+                          setReportType('wrong_answer')
+                          setReportDetails('')
+                          setReportError('')
+                        }}
+                        type="button"
+                      >
+                        Báo lỗi câu này
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

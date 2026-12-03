@@ -24,6 +24,12 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 Before deploying the Premium access changes, run `supabase/premium_documents.sql` in the Supabase SQL Editor. New and existing accounts default to Free. After verifying payment, an administrator can set `profiles.is_premium` to `true`; set `law_documents.premium_only` to `true` for documents that require Premium. Document update cards use `last_updated_at`, `new_questions_count`, and `update_status` (`updated`, `updating`, or `stable`).
 
+## Leaderboard and question reports
+
+Run `supabase/leaderboard.sql` in the Supabase SQL Editor to enable the leaderboard. It considers completed, non-preview attempts from the last 5 days, averages each learner's best score per law document, and requires at least 3 distinct documents. The displayed attempt count includes all eligible attempts during that period.
+
+Run `supabase/question_reports.sql` in the Supabase SQL Editor to enable reporting incorrect questions. Learners can report the current question during an exam or a wrong answer on the result page; report text is required. Reports include the law, question, selected answer when available, and current expected answer. Row-level security lets each learner submit reports and read only their own.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -9,13 +9,41 @@ returns table (
   display_name text,
   average_score numeric,
   best_score numeric,
-  exam_count bigint
+  exam_count bigint,
+  document_count bigint
 )
 language sql
 stable
 security definer
 set search_path = ''
 as $$
+  with recent_sessions as (
+    select es.user_id, es.law_document_id, es.score
+    from public.exam_sessions es
+    where es.completed_at >= now() - interval '5 days'
+      and es.is_preview = false
+      and es.law_document_id is not null
+  ),
+  best_per_document as (
+    select rs.user_id, rs.law_document_id, max(rs.score) as best_score
+    from recent_sessions rs
+    group by rs.user_id, rs.law_document_id
+  ),
+  user_scores as (
+    select
+      bpd.user_id,
+      avg(bpd.best_score)::numeric as average_score,
+      max(bpd.best_score)::numeric as best_score,
+      count(*)::bigint as document_count
+    from best_per_document bpd
+    group by bpd.user_id
+    having count(*) >= 3
+  ),
+  attempt_counts as (
+    select rs.user_id, count(*)::bigint as exam_count
+    from recent_sessions rs
+    group by rs.user_id
+  )
   select
     p.id,
     coalesce(
@@ -23,20 +51,15 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
-    avg(es.score)::numeric,
-    max(es.score)::numeric,
-    count(*)::bigint
-  from public.profiles p
-  join public.exam_sessions es on es.user_id = p.id
+    us.average_score,
+    us.best_score,
+    ac.exam_count,
+    us.document_count
+  from user_scores us
+  join public.profiles p on p.id = us.user_id
+  join attempt_counts ac on ac.user_id = us.user_id
   where auth.uid() is not null
-    and es.completed_at is not null
-    and es.is_preview = false
-  group by p.id, p.full_name, p.email
-  order by
-    avg(es.score) desc,
-    max(es.score) desc,
-    count(*) desc,
-    p.id
+  order by us.average_score desc, us.document_count desc, us.best_score desc, p.id
   limit 3;
 $$;
 
