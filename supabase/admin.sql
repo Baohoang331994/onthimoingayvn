@@ -2,6 +2,66 @@ alter table public.profiles
   add column if not exists is_admin boolean not null default false,
   add column if not exists premium_activated_at timestamptz;
 
+alter table public.exam_sessions
+  add column if not exists is_preview boolean not null default false,
+  add column if not exists exam_number integer;
+
+with question_numbers as (
+  select
+    q.id,
+    q.law_document_id,
+    row_number() over (partition by q.law_document_id order by q.id) as question_number
+  from public.questions q
+),
+document_question_counts as (
+  select q.law_document_id, count(*)::bigint as question_count
+  from public.questions q
+  group by q.law_document_id
+),
+unambiguously_numbered_exams as (
+  select
+    ea.session_id,
+    qn.law_document_id,
+    case
+      when count(*) < 50 then 1
+      else (((min(qn.question_number)::integer - 1) / 50) + 1)
+    end as exam_number,
+    count(*) as answer_count
+  from public.exam_answers ea
+  join question_numbers qn on qn.id = ea.question_id
+  join document_question_counts dqc on dqc.law_document_id = qn.law_document_id
+  group by ea.session_id, qn.law_document_id, dqc.question_count
+  having count(*) = count(distinct qn.question_number)
+    and (
+      (
+        count(*) = 50
+        and mod(min(qn.question_number)::integer - 1, 50) = 0
+        and max(qn.question_number) = min(qn.question_number) + 49
+      )
+      or (
+        count(*) < 50
+        and count(*) = dqc.question_count
+        and min(qn.question_number) = 1
+        and max(qn.question_number) = count(*)
+      )
+    )
+)
+update public.exam_sessions es
+set exam_number = inferred.exam_number
+from unambiguously_numbered_exams inferred
+where es.id = inferred.session_id
+  and es.law_document_id = inferred.law_document_id
+  and es.total_questions = inferred.answer_count
+  and es.exam_number is null
+  and es.is_preview = false;
+
+create index if not exists exam_sessions_exam_number_idx
+  on public.exam_sessions (law_document_id, exam_number)
+  where exam_number is not null and is_preview = false;
+
+create index if not exists exam_answers_question_correct_idx
+  on public.exam_answers (question_id, is_correct);
+
 update public.profiles
 set premium_activated_at = now()
 where is_premium
@@ -323,6 +383,111 @@ $$;
 
 revoke all on function public.get_admin_dashboard_stats() from public;
 grant execute on function public.get_admin_dashboard_stats() to authenticated;
+
+create or replace function public.get_admin_learning_rankings()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not (select public.is_current_user_admin()) then
+    raise exception 'Administrator access required';
+  end if;
+
+  return jsonb_build_object(
+    'popularDocuments', coalesce((
+      select jsonb_agg(to_jsonb(r) order by r.count desc, r.title)
+      from (
+        select
+          d.id::text as id,
+          coalesce(nullif(btrim(d.short_title), ''), d.title) as title,
+          'Văn bản ' || d.code as detail,
+          count(*)::bigint as count
+        from public.exam_sessions es
+        join public.law_documents d on d.id = es.law_document_id
+        where es.is_preview = false
+        group by d.id, d.code, d.title, d.short_title
+        order by count(*) desc, d.code
+        limit 20
+      ) r
+    ), '[]'::jsonb),
+    'popularExams', coalesce((
+      select jsonb_agg(to_jsonb(r) order by r.count desc, r.title, r.detail)
+      from (
+        select
+          d.id::text || '-' || es.exam_number::text as id,
+          'Đề số ' || es.exam_number::text || ' · ' || d.code as title,
+          'Thuộc văn bản: ' || coalesce(nullif(btrim(d.short_title), ''), d.title) as detail,
+          count(*)::bigint as count
+        from public.exam_sessions es
+        join public.law_documents d on d.id = es.law_document_id
+        where es.is_preview = false
+          and es.exam_number is not null
+        group by d.id, d.code, d.title, d.short_title, es.exam_number
+        order by count(*) desc, d.code, es.exam_number
+        limit 50
+      ) r
+    ), '[]'::jsonb),
+    'correctQuestions', coalesce((
+      with question_numbers as (
+        select
+          q.id,
+          q.law_document_id,
+          q.question_text,
+          row_number() over (partition by q.law_document_id order by q.id) as question_number
+        from public.questions q
+      )
+      select jsonb_agg(to_jsonb(r) order by r.count desc, r.title, r.detail)
+      from (
+        select
+          qn.id::text || '-correct' as id,
+          'Câu ' || qn.question_number::text as title,
+          'Văn bản ' || d.code || ' · ' || coalesce(nullif(btrim(d.short_title), ''), d.title) || ' — ' || qn.question_text as detail,
+          count(*)::bigint as count
+        from question_numbers qn
+        join public.law_documents d on d.id = qn.law_document_id
+        join public.exam_answers ea on ea.question_id = qn.id and ea.is_correct = true
+        join public.exam_sessions es on es.id = ea.session_id and es.is_preview = false
+        group by qn.id, qn.question_number, qn.question_text, d.id, d.code, d.title, d.short_title
+        order by count(*) desc, d.code, qn.question_number
+        limit 100
+      ) r
+    ), '[]'::jsonb),
+    'incorrectQuestions', coalesce((
+      with question_numbers as (
+        select
+          q.id,
+          q.law_document_id,
+          q.question_text,
+          row_number() over (partition by q.law_document_id order by q.id) as question_number
+        from public.questions q
+      )
+      select jsonb_agg(to_jsonb(r) order by r.count desc, r.title, r.detail)
+      from (
+        select
+          qn.id::text || '-incorrect' as id,
+          'Câu ' || qn.question_number::text as title,
+          'Văn bản ' || d.code || ' · ' || coalesce(nullif(btrim(d.short_title), ''), d.title) || ' — ' || qn.question_text as detail,
+          count(*)::bigint as count
+        from question_numbers qn
+        join public.law_documents d on d.id = qn.law_document_id
+        join public.exam_answers ea on ea.question_id = qn.id
+          and ea.is_correct = false
+          and ea.selected_answer is not null
+        join public.exam_sessions es on es.id = ea.session_id and es.is_preview = false
+        group by qn.id, qn.question_number, qn.question_text, d.id, d.code, d.title, d.short_title
+        order by count(*) desc, d.code, qn.question_number
+        limit 100
+      ) r
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.get_admin_learning_rankings() from public;
+grant execute on function public.get_admin_learning_rankings() to authenticated;
 
 drop function if exists public.get_admin_daily_activity();
 create or replace function public.get_admin_daily_activity()

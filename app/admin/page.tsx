@@ -50,6 +50,20 @@ type DailyActivity = {
   requests: number
 }
 
+type RankingItem = {
+  id: string
+  title: string
+  detail: string
+  count: number
+}
+
+type AdminRankings = {
+  popularDocuments: RankingItem[]
+  popularExams: RankingItem[]
+  correctQuestions: RankingItem[]
+  incorrectQuestions: RankingItem[]
+}
+
 type Announcement = {
   id: string
   title: string
@@ -151,6 +165,7 @@ export default function AdminPage() {
   const [busyKey, setBusyKey] = useState('')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [dailyActivity, setDailyActivity] = useState<DailyActivity[]>([])
+  const [rankings, setRankings] = useState<AdminRankings | null>(null)
   const [reports, setReports] = useState<QuestionReport[]>([])
   const [requests, setRequests] = useState<UserRequest[]>([])
   const [requestReplies, setRequestReplies] = useState<Announcement[]>([])
@@ -202,6 +217,7 @@ export default function AdminPage() {
       const [
         { data: statsData, error: statsError },
         { data: activityRows, error: activityError },
+        { data: rankingsData, error: rankingsError },
         { data: reportRows, error: reportsError },
         { data: requestRows, error: requestsError },
         { data: replyRows, error: repliesError },
@@ -211,6 +227,7 @@ export default function AdminPage() {
       ] = await Promise.all([
         supabase.rpc('get_admin_dashboard_stats'),
         supabase.rpc('get_admin_daily_activity'),
+        supabase.rpc('get_admin_learning_rankings'),
         supabase
           .from('question_reports')
           .select('id, user_id, law_document_title, question_text, report_type, details, selected_answer, expected_answer, status, created_at')
@@ -246,9 +263,10 @@ export default function AdminPage() {
           .limit(200),
       ])
 
-      const queryError = statsError || activityError || reportsError || requestsError || repliesError || announcementsError || documentsError || profilesError
+      const queryError = statsError || activityError || rankingsError || reportsError || requestsError || repliesError || announcementsError || documentsError || profilesError
       if (queryError) throw queryError
       if (!statsData) throw new Error('Không nhận được số liệu tổng quan từ Supabase.')
+      if (!rankingsData) throw new Error('Không nhận được bảng xếp hạng từ Supabase.')
 
       const requesterIds = Array.from(new Set([
         ...(reportRows ?? []).map((report) => report.user_id),
@@ -266,6 +284,7 @@ export default function AdminPage() {
 
       setStats(statsData as AdminStats)
       setDailyActivity((activityRows ?? []) as DailyActivity[])
+      setRankings(rankingsData as AdminRankings)
       setReports((reportRows ?? []) as QuestionReport[])
       setRequests((requestRows ?? []) as UserRequest[])
       setRequestReplies((replyRows ?? []) as Announcement[])
@@ -364,7 +383,7 @@ export default function AdminPage() {
     const query = userSearch.trim().toLocaleLowerCase('vi')
     if (!query) return profiles
     return profiles.filter((profile) =>
-      `${profile.full_name ?? ''} ${profile.email ?? ''} ${profile.id}`.toLocaleLowerCase('vi').includes(query),
+      `${profile.email ?? ''} ${profile.id}`.toLocaleLowerCase('vi').includes(query),
     )
   }, [profiles, userSearch])
 
@@ -663,9 +682,11 @@ export default function AdminPage() {
 
           {activeTab === 'overview' && stats && (
             <div className="space-y-6">
-              <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
                 <StatCard label="Tài khoản" value={stats.totalUsers} detail="Hồ sơ học viên" color="emerald" icon="◎" />
                 <StatCard label="Người đăng nhập hôm nay" value={dailyActivity.at(-1)?.daily_logins ?? 0} detail="Tài khoản duy nhất đã đăng nhập" color="blue" icon="↪" />
+                <StatCard label="Đăng ký hôm nay" value={dailyActivity.at(-1)?.registrations ?? 0} detail="Tài khoản mới trong ngày" color="violet" icon="＋" />
+                <StatCard label="Lượt làm bài hôm nay" value={dailyActivity.at(-1)?.study_sessions ?? 0} detail="Bắt đầu trong ngày" color="blue" icon="↗" />
                 <StatCard label="Lượt làm bài" value={stats.totalExamSessions} detail="Phiên thi đã lưu" color="blue" icon="↗" />
                 <StatCard label="Văn bản ôn tập" value={stats.totalDocuments} detail={`${stats.totalQuestions.toLocaleString('vi-VN')} câu hỏi`} color="violet" icon="▤" />
                 <StatCard label="Premium quá 30 ngày" value={stats.premiumOver30Days} detail="Tài khoản cần được rà soát" color="amber" icon="⏱" />
@@ -676,6 +697,35 @@ export default function AdminPage() {
               </div>
 
               <DailyActivityChart data={dailyActivity} loading={dataLoading} />
+              {rankings && (
+                <section aria-label="Xếp hạng hoạt động thi" className="grid gap-5 xl:grid-cols-2">
+                  <RankingPanel
+                    title="Văn bản luật được thi nhiều nhất"
+                    description="Xếp theo tổng số lượt làm đề, không tính bài xem trước."
+                    countLabel="lượt thi"
+                    items={rankings.popularDocuments}
+                  />
+                  <RankingPanel
+                    title="50 đề thi có lượt làm nhiều nhất"
+                    description="Đề được phân biệt theo số đề và văn bản luật; dữ liệu cũ chỉ hiện khi xác định chính xác từ câu trả lời đã lưu."
+                    emptyText="Chưa có lượt thi xác định được số đề. Các lượt thi mới sẽ được ghi nhận tự động."
+                    countLabel="lượt thi"
+                    items={rankings.popularExams}
+                  />
+                  <RankingPanel
+                    title="100 câu được chọn đúng nhiều nhất"
+                    description="Chỉ tính câu đã trả lời trong bài thi, không tính bài xem trước."
+                    countLabel="lượt đúng"
+                    items={rankings.correctQuestions}
+                  />
+                  <RankingPanel
+                    title="100 câu được chọn sai nhiều nhất"
+                    description="Chỉ tính câu đã chọn đáp án sai, không tính câu bỏ trống."
+                    countLabel="lượt sai"
+                    items={rankings.incorrectQuestions}
+                  />
+                </section>
+              )}
               <section className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -968,16 +1018,15 @@ export default function AdminPage() {
                   <p className="text-sm font-bold text-slate-900">Quyền Premium</p>
                   <p className="mt-1 text-xs text-slate-500">Thời gian của tài khoản Premium hiện có bắt đầu được ghi nhận từ ngày chạy migration quản trị.</p>
                 </div>
-                <input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Tìm email, tên hoặc ID..." aria-label="Tìm tài khoản" className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 sm:w-72" />
+                <input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Tìm Gmail hoặc UUID..." aria-label="Tìm tài khoản theo Gmail hoặc UUID" className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 sm:w-72" />
               </div>
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 {sortedProfiles.length === 0 ? <EmptyState text="Không tìm thấy tài khoản phù hợp." /> : sortedProfiles.map((profile) => (
                   <div key={profile.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 last:border-b-0 sm:px-5">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600">{(profile.full_name?.[0] || profile.email?.[0] || '?').toUpperCase()}</div>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600">{(profile.email?.[0] || '?').toUpperCase()}</div>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900">{profile.full_name?.trim() || 'Chưa cập nhật tên'}</p>
-                        <p className="truncate text-xs text-slate-600">Email: {profile.email || 'Chưa có email trong hồ sơ'}</p>
+                        <p className="truncate text-sm font-semibold text-slate-900">Gmail: {profile.email || 'Chưa có Gmail trong hồ sơ'}</p>
                         <p className="break-all text-[10px] text-slate-400">UUID: {profile.id}</p>
                       </div>
                     </div>
@@ -1025,6 +1074,37 @@ function StatCard({ label, value, detail, color, icon }: { label: string; value:
       <p className="mt-4 text-3xl font-bold tracking-tight text-slate-950">{value.toLocaleString('vi-VN')}</p>
       <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </article>
+  )
+}
+
+function RankingPanel({ title, description, countLabel, items, emptyText = 'Chưa có dữ liệu xếp hạng.' }: { title: string; description: string; countLabel: string; items: RankingItem[]; emptyText?: string }) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div>
+        <h2 className="font-bold text-slate-900">{title}</h2>
+        <p className="mt-1 text-sm text-slate-500">{description}</p>
+      </div>
+      {items.length === 0 ? (
+        <p className="mt-5 rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">{emptyText}</p>
+      ) : (
+        <ol className="mt-4 max-h-[360px] space-y-2 overflow-y-auto pr-1">
+          {items.map((item, index) => (
+            <li key={item.id} className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-bold text-slate-500 ring-1 ring-slate-200">
+                {index + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-800">{item.title}</p>
+                <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-slate-500">{item.detail}</p>
+              </div>
+              <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800">
+                {item.count.toLocaleString('vi-VN')} {countLabel}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   )
 }
 

@@ -323,6 +323,7 @@ function ExamContent() {
         .insert({
           user_id: session.user.id,
           law_document_id: docId,
+          exam_number: selection?.type === 'exam' ? selection.index + 1 : null,
           started_at: startTime > 0 ? new Date(startTime).toISOString() : undefined,
           completed_at: new Date(now).toISOString(),
           score,
@@ -361,7 +362,7 @@ function ExamContent() {
     } finally {
       setSaving(false)
     }
-  }, [answers, docId, examQuestions, previewMode, session, startTime])
+  }, [answers, docId, examQuestions, previewMode, selection, session, startTime])
 
   useEffect(() => {
     submitRef.current = () => { void handleSubmit() }

@@ -7,10 +7,7 @@ create or replace function public.get_top_exam_leaderboard()
 returns table (
   user_id uuid,
   display_name text,
-  average_score numeric,
-  best_score numeric,
-  exam_count bigint,
-  document_count bigint
+  correct_answers bigint
 )
 language sql
 stable
@@ -18,29 +15,15 @@ security definer
 set search_path = ''
 as $$
   with recent_sessions as (
-    select es.user_id, es.law_document_id, es.score
+    select es.user_id, es.correct_answers
     from public.exam_sessions es
-    where es.completed_at >= now() - interval '5 days'
+    where es.completed_at >= now() - interval '3 days'
       and es.is_preview = false
-      and es.law_document_id is not null
   ),
-  best_per_document as (
-    select rs.user_id, rs.law_document_id, max(rs.score) as best_score
-    from recent_sessions rs
-    group by rs.user_id, rs.law_document_id
-  ),
-  user_scores as (
+  user_totals as (
     select
-      bpd.user_id,
-      avg(bpd.best_score)::numeric as average_score,
-      max(bpd.best_score)::numeric as best_score,
-      count(*)::bigint as document_count
-    from best_per_document bpd
-    group by bpd.user_id
-    having count(*) >= 3
-  ),
-  attempt_counts as (
-    select rs.user_id, count(*)::bigint as exam_count
+      rs.user_id,
+      sum(rs.correct_answers)::bigint as correct_answers
     from recent_sessions rs
     group by rs.user_id
   )
@@ -51,15 +34,11 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
-    us.average_score,
-    us.best_score,
-    ac.exam_count,
-    us.document_count
-  from user_scores us
-  join public.profiles p on p.id = us.user_id
-  join attempt_counts ac on ac.user_id = us.user_id
+    ut.correct_answers,
+  from user_totals ut
+  join public.profiles p on p.id = ut.user_id
   where auth.uid() is not null
-  order by us.average_score desc, us.document_count desc, us.best_score desc, p.id
+  order by ut.correct_answers desc, p.id
   limit 3;
 $$;
 

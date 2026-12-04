@@ -69,10 +69,7 @@ type DocumentCard = {
 type LeaderboardEntry = {
   id: string
   name: string
-  averageScore: number
-  bestScore: number
-  examCount: number
-  documentCount: number
+  correctAnswers: number
 }
 
 type Announcement = {
@@ -297,24 +294,13 @@ export default function Home() {
           .map((entry: {
             user_id: string
             display_name: string
-            average_score: number | string
-            best_score: number | string
-            exam_count: number | string
-            document_count: number | string
+            correct_answers: number | string
           }) => ({
             id: entry.user_id,
             name: entry.display_name,
-            averageScore: Number(entry.average_score),
-            bestScore: Number(entry.best_score),
-            examCount: Number(entry.exam_count),
-            documentCount: Number(entry.document_count),
+            correctAnswers: Number(entry.correct_answers),
           }))
-          .filter((entry: LeaderboardEntry) =>
-            Number.isFinite(entry.averageScore)
-            && Number.isFinite(entry.bestScore)
-            && Number.isFinite(entry.examCount)
-            && Number.isFinite(entry.documentCount),
-          )
+        .filter((entry: LeaderboardEntry) => Number.isFinite(entry.correctAnswers))
 
         if (active) setLeaderboard(entries)
       } catch (err) {
@@ -636,7 +622,7 @@ export default function Home() {
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-white/80 p-4 shadow-sm">
                 <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  5 ngày gần nhất · lấy điểm cao nhất mỗi văn bản · cần ít nhất 3 văn bản.
+                  3 ngày gần nhất · tổng số câu trả lời đúng qua tất cả đề thi.
                 </p>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
@@ -646,7 +632,7 @@ export default function Home() {
                     <p className="mt-1 text-xs text-rose-600">Kiểm tra hàm bảng xếp hạng đã được tạo trong Supabase bằng tệp leaderboard.sql.</p>
                   </div>
                 ) : leaderboard.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">Chưa có ai đủ điều kiện (ít nhất 3 văn bản trong 5 ngày gần nhất).</p>
+                  <p className="mt-3 text-sm text-slate-500">Chưa có lượt thi hoàn thành trong 3 ngày gần nhất.</p>
                 ) : (
                   <ol className="mt-3 grid gap-2 sm:grid-cols-3">
                     {leaderboard.map((entry, index) => {
@@ -669,17 +655,15 @@ export default function Home() {
                                 ))}
                               </span>
                             </span>
-                            <span
-                              className="shrink-0 rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-700"
-                              aria-label={`Điểm trung bình ${Math.round(entry.averageScore)}%`}
-                              title="Điểm trung bình từ điểm cao nhất trên từng văn bản"
-                            >
-                              {Math.round(entry.averageScore)}% TB
-                            </span>
                           </div>
-                          <p className="mt-1.5 pl-7 text-[11px] text-slate-600">
-                            {entry.documentCount} văn bản <span aria-hidden="true">•</span> {entry.examCount} lượt làm
-                            <span aria-hidden="true"> • </span>Cao nhất {Math.round(entry.bestScore)}%
+                          <p className="mt-1.5 pl-7 text-[11px] font-semibold text-slate-600">
+                            <span
+                              className="inline-flex rounded-full bg-white px-2 py-1 text-emerald-700"
+                              aria-label={`${entry.correctAnswers} câu trả lời đúng`}
+                              title="Tổng số câu trả lời đúng trong tất cả đề thi"
+                            >
+                              {entry.correctAnswers.toLocaleString('vi-VN')} câu đúng
+                            </span>
                           </p>
                         </li>
                       )
