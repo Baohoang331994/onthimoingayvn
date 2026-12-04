@@ -645,6 +645,12 @@ begin
     );
 
     get diagnostics affected_count = row_count;
+    update public.law_documents
+    set
+      last_updated_at = current_date,
+      new_questions_count = new_questions_count + affected_count,
+      update_status = 'updated'
+    where id = target_document_id;
     return affected_count;
   end if;
 
@@ -695,6 +701,12 @@ begin
   if affected_count <> submitted_count then
     raise exception 'Every question ID must belong to the selected document';
   end if;
+
+  update public.law_documents
+  set
+    last_updated_at = current_date,
+    update_status = 'updated'
+  where id = target_document_id;
 
   return affected_count;
 end;

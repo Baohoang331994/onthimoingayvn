@@ -69,7 +69,7 @@ type DocumentCard = {
 type LeaderboardEntry = {
   id: string
   name: string
-  correctAnswers: number
+  achievementScore: number
 }
 
 type Announcement = {
@@ -277,6 +277,8 @@ export default function Home() {
       }
     }
     loadDocuments()
+    window.addEventListener('focus', loadDocuments)
+    return () => window.removeEventListener('focus', loadDocuments)
   }, [checking, isPremiumUser, profileLoading])
 
   useEffect(() => {
@@ -294,13 +296,13 @@ export default function Home() {
           .map((entry: {
             user_id: string
             display_name: string
-            correct_answers: number | string
+            achievement_score: number | string
           }) => ({
             id: entry.user_id,
             name: entry.display_name,
-            correctAnswers: Number(entry.correct_answers),
+            achievementScore: Number(entry.achievement_score),
           }))
-        .filter((entry: LeaderboardEntry) => Number.isFinite(entry.correctAnswers))
+          .filter((entry: LeaderboardEntry) => Number.isFinite(entry.achievementScore))
 
         if (active) setLeaderboard(entries)
       } catch (err) {
@@ -466,7 +468,7 @@ export default function Home() {
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-              <span className="hidden max-w-[48px] truncate text-[10px] text-slate-600 min-[360px]:inline sm:max-w-[180px] sm:text-sm" title={accountName}>
+              <span className="inline max-w-[52px] truncate text-[10px] text-slate-600 min-[360px]:max-w-[120px] sm:max-w-[180px] sm:text-sm" title={accountName}>
                 {accountName}
               </span>
               {profileLoading ? (
@@ -622,7 +624,7 @@ export default function Home() {
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-white/80 p-4 shadow-sm">
                 <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  3 ngày gần nhất · tổng số câu trả lời đúng qua tất cả đề thi.
+                  3 ngày gần nhất · (câu đúng + câu sai + câu bỏ trống) ÷ 3.
                 </p>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
@@ -659,10 +661,10 @@ export default function Home() {
                           <p className="mt-1.5 pl-7 text-[11px] font-semibold text-slate-600">
                             <span
                               className="inline-flex rounded-full bg-white px-2 py-1 text-emerald-700"
-                              aria-label={`${entry.correctAnswers} câu trả lời đúng`}
-                              title="Tổng số câu trả lời đúng trong tất cả đề thi"
+                              aria-label={`${entry.achievementScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm thành tích`}
+                              title="(Tổng câu đúng + tổng câu sai + tổng câu bỏ trống) chia cho 3"
                             >
-                              {entry.correctAnswers.toLocaleString('vi-VN')} câu đúng
+                              {entry.achievementScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm
                             </span>
                           </p>
                         </li>

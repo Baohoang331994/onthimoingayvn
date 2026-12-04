@@ -21,6 +21,8 @@ type AdminStats = {
 type QuestionReport = {
   id: number
   user_id: string
+  question_id: number
+  law_document_id: string | null
   law_document_title: string
   question_text: string
   report_type: 'wrong_answer' | 'question_error' | 'unclear' | 'other'
@@ -30,6 +32,20 @@ type QuestionReport = {
   status: 'new' | 'in_review' | 'resolved' | 'dismissed'
   created_at: string
 }
+
+type EditableQuestion = {
+  id: number
+  law_document_id: string
+  question_text: string
+  option_a: string
+  option_b: string
+  option_c: string
+  option_d: string
+  correct_answer: 'A' | 'B' | 'C' | 'D'
+  explanation: string | null
+}
+
+type QuestionDraft = Omit<EditableQuestion, 'id' | 'law_document_id'>
 
 type UserRequest = {
   id: string
@@ -166,7 +182,14 @@ export default function AdminPage() {
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [dailyActivity, setDailyActivity] = useState<DailyActivity[]>([])
   const [rankings, setRankings] = useState<AdminRankings | null>(null)
+  const [rankingRefreshing, setRankingRefreshing] = useState<keyof AdminRankings | null>(null)
   const [reports, setReports] = useState<QuestionReport[]>([])
+  const [questionEditorOpen, setQuestionEditorOpen] = useState(false)
+  const [questionEditorLoading, setQuestionEditorLoading] = useState(false)
+  const [questionSaving, setQuestionSaving] = useState(false)
+  const [editingQuestion, setEditingQuestion] = useState<EditableQuestion | null>(null)
+  const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null)
+  const [questionReportContext, setQuestionReportContext] = useState<QuestionReport | null>(null)
   const [requests, setRequests] = useState<UserRequest[]>([])
   const [requestReplies, setRequestReplies] = useState<Announcement[]>([])
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
@@ -230,7 +253,7 @@ export default function AdminPage() {
         supabase.rpc('get_admin_learning_rankings'),
         supabase
           .from('question_reports')
-          .select('id, user_id, law_document_title, question_text, report_type, details, selected_answer, expected_answer, status, created_at')
+          .select('id, user_id, question_id, law_document_id, law_document_title, question_text, report_type, details, selected_answer, expected_answer, status, created_at')
           .order('created_at', { ascending: false })
           .limit(50),
         supabase
@@ -420,6 +443,126 @@ export default function AdminPage() {
       setActionError(`Không thể hoàn tất thao tác: ${getErrorMessage(error)}`)
     } finally {
       setBusyKey('')
+    }
+  }
+
+  const refreshRanking = async (key: keyof AdminRankings) => {
+    setRankingRefreshing(key)
+    setActionError('')
+    setNotice('')
+    try {
+      const { data, error } = await supabase.rpc('get_admin_learning_rankings')
+      if (error) throw error
+      if (!data) throw new Error('Không nhận được bảng xếp hạng từ Supabase.')
+      const refreshed = data as AdminRankings
+      setRankings((current) => current ? { ...current, [key]: refreshed[key] } : refreshed)
+      setNotice('Đã làm mới bảng xếp hạng.')
+    } catch (error) {
+      console.error('Lỗi làm mới bảng xếp hạng:', error)
+      setActionError(`Không thể làm mới bảng xếp hạng: ${getErrorMessage(error)}`)
+    } finally {
+      setRankingRefreshing(null)
+    }
+  }
+
+  const openQuestionEditor = async (questionId: number, report: QuestionReport | null = null) => {
+    setQuestionEditorOpen(true)
+    setQuestionEditorLoading(true)
+    setEditingQuestion(null)
+    setQuestionDraft(null)
+    setQuestionReportContext(report)
+    setActionError('')
+    setNotice('')
+    try {
+      const { data, error } = await supabase
+        .from('questions')
+        .select('id, law_document_id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation')
+        .eq('id', questionId)
+        .maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error(`Không tìm thấy câu hỏi #${questionId}.`)
+      const question = data as EditableQuestion
+      setEditingQuestion(question)
+      setQuestionDraft({
+        question_text: question.question_text,
+        option_a: question.option_a,
+        option_b: question.option_b,
+        option_c: question.option_c,
+        option_d: question.option_d,
+        correct_answer: question.correct_answer,
+        explanation: question.explanation ?? '',
+      })
+    } catch (error) {
+      console.error('Lỗi tải câu hỏi để chỉnh sửa:', error)
+      setActionError(`Không thể tải câu hỏi: ${getErrorMessage(error)}`)
+    } finally {
+      setQuestionEditorLoading(false)
+    }
+  }
+
+  const closeQuestionEditor = () => {
+    setQuestionEditorOpen(false)
+    setEditingQuestion(null)
+    setQuestionDraft(null)
+    setQuestionReportContext(null)
+  }
+
+  const saveEditedQuestion = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!editingQuestion || !questionDraft) return
+    const requiredFields = [
+      questionDraft.question_text,
+      questionDraft.option_a,
+      questionDraft.option_b,
+      questionDraft.option_c,
+      questionDraft.option_d,
+    ]
+    if (requiredFields.some((value) => !value.trim())) {
+      setActionError('Câu hỏi và cả bốn đáp án không được để trống.')
+      return
+    }
+
+    setQuestionSaving(true)
+    setActionError('')
+    setNotice('')
+    let questionWasSaved = false
+    try {
+      const { error } = await supabase.rpc('admin_import_questions', {
+        target_document_id: editingQuestion.law_document_id,
+        import_mode: 'update',
+        question_rows: [{ question_id: editingQuestion.id, ...questionDraft }],
+      })
+      if (error) throw error
+      questionWasSaved = true
+
+      if (questionReportContext) {
+        const { error: announcementError } = await supabase.from('announcements').insert({
+          title: 'Câu hỏi bạn báo lỗi đã được cập nhật',
+          message: `Quản trị viên đã cập nhật câu hỏi #${editingQuestion.id} trong văn bản "${questionReportContext.law_document_title}" theo phản ánh của bạn.`,
+          target_user_id: questionReportContext.user_id,
+        })
+        if (announcementError) throw new Error(`Câu hỏi đã lưu nhưng không gửi được thông báo riêng: ${announcementError.message}`)
+
+        const { error: reportError } = await supabase
+          .from('question_reports')
+          .update({ status: 'resolved' })
+          .eq('id', questionReportContext.id)
+        if (reportError) throw new Error(`Đã gửi thông báo riêng nhưng chưa cập nhật được trạng thái báo lỗi: ${reportError.message}`)
+      }
+
+      setNotice(questionReportContext
+        ? 'Đã lưu câu hỏi, gửi thông báo riêng và đánh dấu báo lỗi đã giải quyết.'
+        : `Đã lưu chỉnh sửa câu hỏi #${editingQuestion.id}.`)
+      await refreshData()
+      closeQuestionEditor()
+    } catch (error) {
+      console.error('Lỗi lưu câu hỏi từ bảng quản trị:', error)
+      const message = getErrorMessage(error)
+      setActionError(questionWasSaved
+        ? `Câu hỏi đã được lưu, nhưng bước tiếp theo chưa hoàn tất: ${message}`
+        : `Không thể lưu câu hỏi: ${message}`)
+    } finally {
+      setQuestionSaving(false)
     }
   }
 
@@ -704,6 +847,8 @@ export default function AdminPage() {
                     description="Xếp theo tổng số lượt làm đề, không tính bài xem trước."
                     countLabel="lượt thi"
                     items={rankings.popularDocuments}
+                    onRefresh={() => void refreshRanking('popularDocuments')}
+                    refreshing={rankingRefreshing === 'popularDocuments'}
                   />
                   <RankingPanel
                     title="50 đề thi có lượt làm nhiều nhất"
@@ -711,18 +856,32 @@ export default function AdminPage() {
                     emptyText="Chưa có lượt thi xác định được số đề. Các lượt thi mới sẽ được ghi nhận tự động."
                     countLabel="lượt thi"
                     items={rankings.popularExams}
+                    onRefresh={() => void refreshRanking('popularExams')}
+                    refreshing={rankingRefreshing === 'popularExams'}
                   />
                   <RankingPanel
                     title="100 câu được chọn đúng nhiều nhất"
                     description="Chỉ tính câu đã trả lời trong bài thi, không tính bài xem trước."
                     countLabel="lượt đúng"
                     items={rankings.correctQuestions}
+                    onRefresh={() => void refreshRanking('correctQuestions')}
+                    refreshing={rankingRefreshing === 'correctQuestions'}
+                    onQuestionSelect={(item) => {
+                      const questionId = Number(item.id.split('-')[0])
+                      if (Number.isSafeInteger(questionId) && questionId > 0) void openQuestionEditor(questionId)
+                    }}
                   />
                   <RankingPanel
                     title="100 câu được chọn sai nhiều nhất"
                     description="Chỉ tính câu đã chọn đáp án sai, không tính câu bỏ trống."
                     countLabel="lượt sai"
                     items={rankings.incorrectQuestions}
+                    onRefresh={() => void refreshRanking('incorrectQuestions')}
+                    refreshing={rankingRefreshing === 'incorrectQuestions'}
+                    onQuestionSelect={(item) => {
+                      const questionId = Number(item.id.split('-')[0])
+                      if (Number.isSafeInteger(questionId) && questionId > 0) void openQuestionEditor(questionId)
+                    }}
                   />
                 </section>
               )}
@@ -809,6 +968,13 @@ export default function AdminPage() {
                       <p className="mt-1 break-all text-[11px] text-slate-500">Email: {profilesById.get(report.user_id)?.email || 'Chưa có email trong hồ sơ'} · UUID: {report.user_id}</p>
                       {report.details && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">{report.details}</p>}
                       <p className="mt-3 text-xs text-slate-500">Đáp án người học: {report.selected_answer ?? 'Không có'} <span className="mx-1">·</span> Đáp án hiện tại: {report.expected_answer}</p>
+                      <button
+                        type="button"
+                        onClick={() => void openQuestionEditor(report.question_id, report)}
+                        className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100"
+                      >
+                        Xem và sửa câu hỏi #{report.question_id}
+                      </button>
                     </div>
                     <select
                       aria-label={`Trạng thái báo lỗi ${report.id}`}
@@ -1053,6 +1219,19 @@ export default function AdminPage() {
             </section>
           )}
         </main>
+        {questionEditorOpen && (
+          <QuestionEditorModal
+            loading={questionEditorLoading}
+            saving={questionSaving}
+            error={actionError}
+            question={editingQuestion}
+            draft={questionDraft}
+            report={questionReportContext}
+            onClose={closeQuestionEditor}
+            onChange={(field, value) => setQuestionDraft((current) => current ? { ...current, [field]: value } : current)}
+            onSave={saveEditedQuestion}
+          />
+        )}
       </div>
     </div>
   )
@@ -1077,12 +1256,40 @@ function StatCard({ label, value, detail, color, icon }: { label: string; value:
   )
 }
 
-function RankingPanel({ title, description, countLabel, items, emptyText = 'Chưa có dữ liệu xếp hạng.' }: { title: string; description: string; countLabel: string; items: RankingItem[]; emptyText?: string }) {
+function RankingPanel({
+  title,
+  description,
+  countLabel,
+  items,
+  emptyText = 'Chưa có dữ liệu xếp hạng.',
+  onRefresh,
+  refreshing = false,
+  onQuestionSelect,
+}: {
+  title: string
+  description: string
+  countLabel: string
+  items: RankingItem[]
+  emptyText?: string
+  onRefresh: () => void
+  refreshing?: boolean
+  onQuestionSelect?: (item: RankingItem) => void
+}) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div>
-        <h2 className="font-bold text-slate-900">{title}</h2>
-        <p className="mt-1 text-sm text-slate-500">{description}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="font-bold text-slate-900">{title}</h2>
+          <p className="mt-1 text-sm text-slate-500">{description}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing}
+          className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50"
+        >
+          {refreshing ? 'Đang tải...' : 'Làm mới'}
+        </button>
       </div>
       {items.length === 0 ? (
         <p className="mt-5 rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">{emptyText}</p>
@@ -1094,7 +1301,17 @@ function RankingPanel({ title, description, countLabel, items, emptyText = 'Chư
                 {index + 1}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-800">{item.title}</p>
+                {onQuestionSelect ? (
+                  <button
+                    type="button"
+                    onClick={() => onQuestionSelect(item)}
+                    className="text-left text-sm font-semibold text-emerald-900 underline decoration-emerald-200 underline-offset-2 hover:text-emerald-700"
+                  >
+                    {item.title} · Xem và sửa
+                  </button>
+                ) : (
+                  <p className="text-sm font-semibold text-slate-800">{item.title}</p>
+                )}
                 <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-slate-500">{item.detail}</p>
               </div>
               <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800">
@@ -1105,6 +1322,92 @@ function RankingPanel({ title, description, countLabel, items, emptyText = 'Chư
         </ol>
       )}
     </section>
+  )
+}
+
+function QuestionEditorModal({
+  loading,
+  saving,
+  error,
+  question,
+  draft,
+  report,
+  onClose,
+  onChange,
+  onSave,
+}: {
+  loading: boolean
+  saving: boolean
+  error: string
+  question: EditableQuestion | null
+  draft: QuestionDraft | null
+  report: QuestionReport | null
+  onClose: () => void
+  onChange: <K extends keyof QuestionDraft>(field: K, value: QuestionDraft[K]) => void
+  onSave: (event: React.FormEvent<HTMLFormElement>) => void
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !saving) onClose()
+    }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="question-editor-title" className="max-h-[95vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Chỉnh sửa ngân hàng câu hỏi</p>
+            <h2 id="question-editor-title" className="mt-1 text-xl font-bold text-slate-950">
+              {question ? `Câu hỏi #${question.id}` : 'Đang tải câu hỏi...'}
+            </h2>
+            {report && <p className="mt-2 text-sm text-slate-600">Báo lỗi #{report.id} · Người dùng sẽ được nhận thông báo riêng sau khi lưu.</p>}
+          </div>
+          <button type="button" onClick={onClose} disabled={saving} aria-label="Đóng trình sửa câu hỏi" className="rounded-lg px-3 py-2 text-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50">×</button>
+        </div>
+
+        {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">{error}</p>}
+
+        {loading ? (
+          <div className="py-16 text-center text-sm text-slate-500">Đang tải nội dung câu hỏi...</div>
+        ) : draft ? (
+          <form onSubmit={onSave} className="mt-5 space-y-4">
+            <label className="block text-sm font-semibold text-slate-700">
+              Nội dung câu hỏi
+              <textarea required rows={3} value={draft.question_text} onChange={(event) => onChange('question_text', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500" />
+            </label>
+
+            <fieldset>
+              <legend className="text-sm font-semibold text-slate-700">Các đáp án · chọn đáp án đúng</legend>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                {(['A', 'B', 'C', 'D'] as const).map((letter) => {
+                  const field = `option_${letter.toLowerCase()}` as 'option_a' | 'option_b' | 'option_c' | 'option_d'
+                  return (
+                    <label key={letter} className={`rounded-xl border p-3 ${draft.correct_answer === letter ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200'}`}>
+                      <span className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                        <input type="radio" name="correct-answer" value={letter} checked={draft.correct_answer === letter} onChange={() => onChange('correct_answer', letter)} className="accent-emerald-700" />
+                        Đáp án {letter}{draft.correct_answer === letter ? ' · Đúng' : ''}
+                      </span>
+                      <textarea required rows={2} value={draft[field]} onChange={(event) => onChange(field, event.target.value)} aria-label={`Nội dung đáp án ${letter}`} className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-emerald-500" />
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            <label className="block text-sm font-semibold text-slate-700">
+              Giải thích
+              <textarea rows={4} value={draft.explanation ?? ''} onChange={(event) => onChange('explanation', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500" />
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+              <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hủy</button>
+              <button type="submit" disabled={saving} className="rounded-xl bg-[#102c2b] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-900 disabled:opacity-50">
+                {saving ? 'Đang lưu...' : report ? 'Lưu và gửi thông báo riêng' : 'Lưu câu hỏi'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="py-8 text-center text-sm text-slate-500">Không có dữ liệu câu hỏi để chỉnh sửa.</div>
+        )}
+      </section>
+    </div>
   )
 }
 

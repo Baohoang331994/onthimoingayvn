@@ -7,7 +7,7 @@ create or replace function public.get_top_exam_leaderboard()
 returns table (
   user_id uuid,
   display_name text,
-  correct_answers bigint
+  achievement_score numeric
 )
 language sql
 stable
@@ -15,7 +15,11 @@ security definer
 set search_path = ''
 as $$
   with recent_sessions as (
-    select es.user_id, es.correct_answers
+    select
+      es.user_id,
+      es.correct_answers,
+      es.wrong_answers,
+      es.skipped_questions
     from public.exam_sessions es
     where es.completed_at >= now() - interval '3 days'
       and es.is_preview = false
@@ -23,7 +27,11 @@ as $$
   user_totals as (
     select
       rs.user_id,
-      sum(rs.correct_answers)::bigint as correct_answers
+      round(sum(
+        coalesce(rs.correct_answers, 0)
+        + coalesce(rs.wrong_answers, 0)
+        + coalesce(rs.skipped_questions, 0)
+      )::numeric / 3, 2) as achievement_score
     from recent_sessions rs
     group by rs.user_id
   )
@@ -34,11 +42,11 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
-    ut.correct_answers,
+    ut.achievement_score
   from user_totals ut
   join public.profiles p on p.id = ut.user_id
   where auth.uid() is not null
-  order by ut.correct_answers desc, p.id
+  order by ut.achievement_score desc, p.id
   limit 3;
 $$;
 
