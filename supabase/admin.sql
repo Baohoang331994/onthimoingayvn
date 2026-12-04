@@ -161,11 +161,17 @@ alter table public.question_reports
 alter table public.announcements
   add column if not exists user_request_id uuid
     references public.user_requests(id) on delete set null,
+  add column if not exists question_report_id bigint
+    references public.question_reports(id) on delete set null,
   add column if not exists read_at timestamptz;
 
 create index if not exists announcements_user_request_id_idx
   on public.announcements (user_request_id, created_at desc)
   where user_request_id is not null;
+
+create index if not exists announcements_question_report_id_idx
+  on public.announcements (question_report_id, created_at desc)
+  where question_report_id is not null;
 
 create or replace function public.is_current_user_admin()
 returns boolean

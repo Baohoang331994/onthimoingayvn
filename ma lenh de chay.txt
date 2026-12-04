@@ -5,7 +5,7 @@ npm.cmd run dev
 
 Cập nhập dự án:
 git add .
-git commit -m "Thêm chức năng tong quan"
+git commit -m "Thêm chức năng trang n tri"
 git push
 hoặc
 git push -u origin main

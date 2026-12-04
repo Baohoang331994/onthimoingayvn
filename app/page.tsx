@@ -623,9 +623,6 @@ export default function Home() {
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-white/80 p-4 shadow-sm">
                 <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  3 ngày gần nhất · (câu đúng + câu sai + câu bỏ trống) ÷ 3.
-                </p>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
                 ) : leaderboardError ? (

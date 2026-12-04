@@ -86,6 +86,7 @@ type Announcement = {
   message: string
   target_user_id: string | null
   user_request_id: string | null
+  question_report_id: number | null
   read_at: string | null
   is_active: boolean
   created_at: string
@@ -263,13 +264,13 @@ export default function AdminPage() {
           .limit(50),
         supabase
           .from('announcements')
-          .select('id, title, message, target_user_id, user_request_id, read_at, is_active, created_at')
+          .select('id, title, message, target_user_id, user_request_id, question_report_id, read_at, is_active, created_at')
           .not('user_request_id', 'is', null)
           .order('created_at', { ascending: false })
           .limit(500),
         supabase
           .from('announcements')
-          .select('id, title, message, target_user_id, user_request_id, read_at, is_active, created_at')
+          .select('id, title, message, target_user_id, user_request_id, question_report_id, read_at, is_active, created_at')
           .order('created_at', { ascending: false })
           .limit(100),
         supabase
@@ -372,7 +373,7 @@ export default function AdminPage() {
     const refreshReplyReceipts = async () => {
       const { data, error } = await supabase
         .from('announcements')
-        .select('id, title, message, target_user_id, user_request_id, read_at, is_active, created_at')
+        .select('id, title, message, target_user_id, user_request_id, question_report_id, read_at, is_active, created_at')
         .not('user_request_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(500)
@@ -540,6 +541,7 @@ export default function AdminPage() {
           title: 'Câu hỏi bạn báo lỗi đã được cập nhật',
           message: `Quản trị viên đã cập nhật câu hỏi #${editingQuestion.id} trong văn bản "${questionReportContext.law_document_title}" theo phản ánh của bạn.`,
           target_user_id: questionReportContext.user_id,
+          question_report_id: questionReportContext.id,
         })
         if (announcementError) throw new Error(`Câu hỏi đã lưu nhưng không gửi được thông báo riêng: ${announcementError.message}`)
 
@@ -719,7 +721,9 @@ export default function AdminPage() {
   }
 
   const pageTitle = TABS.find((tab) => tab.id === activeTab)?.label ?? 'Tổng quan'
-  const managedAnnouncements = announcements.filter((announcement) => !announcement.user_request_id)
+  const managedAnnouncements = announcements.filter(
+    (announcement) => !announcement.user_request_id && !announcement.question_report_id,
+  )
 
   return (
     <div className="min-h-screen bg-[#f4f7f6] text-slate-800">
@@ -955,13 +959,20 @@ export default function AdminPage() {
           {activeTab === 'reports' && (
             <section className="space-y-3">
               <SectionIntro title="Báo lỗi câu hỏi" description="Xem nội dung người học báo cáo và chuyển trạng thái xử lý." count={`${stats?.openReports ?? 0} đang mở`} />
-              {reports.length === 0 ? <EmptyState text="Chưa có báo lỗi nào." /> : reports.map((report) => (
+              {reports.length === 0 ? <EmptyState text="Chưa có báo lỗi nào." /> : reports.map((report) => {
+                const reportNotice = announcements.find((announcement) => announcement.question_report_id === report.id)
+                return (
                 <article key={report.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">{report.law_document_title}</span>
                         <span className="text-xs text-slate-400">#{report.id} · {formatDate(report.created_at)}</span>
+                        {reportNotice && (
+                          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${reportNotice.read_at ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+                            {reportNotice.read_at ? `Người dùng đã xem ${formatDate(reportNotice.read_at)}` : 'Người dùng chưa xem'}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-3 whitespace-pre-line text-sm font-semibold leading-6 text-slate-900">{report.question_text}</p>
                       <p className="mt-1 text-xs text-slate-600">Người gửi: {getProfileName(profilesById.get(report.user_id))}</p>
@@ -987,7 +998,8 @@ export default function AdminPage() {
                     </select>
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </section>
           )}
 
@@ -1129,6 +1141,11 @@ export default function AdminPage() {
                         {announcement.target_user_id && (
                           <p className="mt-2 break-all text-xs text-blue-800">
                             Người nhận: {profilesById.get(announcement.target_user_id)?.email || profilesById.get(announcement.target_user_id)?.full_name || announcement.target_user_id}
+                          </p>
+                        )}
+                        {announcement.target_user_id && (
+                          <p className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${announcement.read_at ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+                            {announcement.read_at ? `Người dùng đã xem ${formatDate(announcement.read_at)}` : 'Người dùng chưa xem'}
                           </p>
                         )}
                         <p className="mt-3 text-xs text-slate-400">{formatDate(announcement.created_at)}</p>
