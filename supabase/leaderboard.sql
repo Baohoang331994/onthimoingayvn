@@ -7,7 +7,10 @@ create or replace function public.get_top_exam_leaderboard()
 returns table (
   user_id uuid,
   display_name text,
-  achievement_score numeric
+  correct_answers numeric,
+  wrong_answers numeric,
+  skipped_questions numeric,
+  exam_attempts bigint
 )
 language sql
 stable
@@ -27,13 +30,17 @@ as $$
   user_totals as (
     select
       rs.user_id,
-      round(sum(
-        coalesce(rs.correct_answers, 0)
-        + coalesce(rs.wrong_answers, 0)
-        + coalesce(rs.skipped_questions, 0)
-      )::numeric / 3, 2) as achievement_score
+      sum(coalesce(rs.correct_answers, 0))::numeric as correct_answers,
+      sum(coalesce(rs.wrong_answers, 0))::numeric as wrong_answers,
+      sum(coalesce(rs.skipped_questions, 0))::numeric as skipped_questions,
+      count(*) as exam_attempts
     from recent_sessions rs
     group by rs.user_id
+    having sum(
+      coalesce(rs.correct_answers, 0)
+      + coalesce(rs.wrong_answers, 0)
+      + coalesce(rs.skipped_questions, 0)
+    ) >= 20
   )
   select
     p.id,
@@ -42,11 +49,19 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
-    ut.achievement_score
+    ut.correct_answers,
+    ut.wrong_answers,
+    ut.skipped_questions,
+    ut.exam_attempts
   from user_totals ut
   join public.profiles p on p.id = ut.user_id
   where auth.uid() is not null
-  order by ut.achievement_score desc, p.id
+  order by
+    ut.correct_answers desc,
+    ut.wrong_answers asc,
+    ut.skipped_questions asc,
+    ut.exam_attempts desc,
+    p.id
   limit 3;
 $$;
 

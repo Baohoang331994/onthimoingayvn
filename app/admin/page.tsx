@@ -191,6 +191,7 @@ export default function AdminPage() {
   const [editingQuestion, setEditingQuestion] = useState<EditableQuestion | null>(null)
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft | null>(null)
   const [questionReportContext, setQuestionReportContext] = useState<QuestionReport | null>(null)
+  const [questionReportMessage, setQuestionReportMessage] = useState('')
   const [requests, setRequests] = useState<UserRequest[]>([])
   const [requestReplies, setRequestReplies] = useState<Announcement[]>([])
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
@@ -472,6 +473,9 @@ export default function AdminPage() {
     setEditingQuestion(null)
     setQuestionDraft(null)
     setQuestionReportContext(report)
+    setQuestionReportMessage(report
+      ? 'Cảm ơn bạn đã báo lỗi. Chúng tôi đã kiểm tra và cập nhật câu hỏi theo phản ánh của bạn.'
+      : '')
     setActionError('')
     setNotice('')
     try {
@@ -506,6 +510,7 @@ export default function AdminPage() {
     setEditingQuestion(null)
     setQuestionDraft(null)
     setQuestionReportContext(null)
+    setQuestionReportMessage('')
   }
 
   const saveEditedQuestion = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -520,6 +525,10 @@ export default function AdminPage() {
     ]
     if (requiredFields.some((value) => !value.trim())) {
       setActionError('Câu hỏi và cả bốn đáp án không được để trống.')
+      return
+    }
+    if (questionReportContext && !questionReportMessage.trim()) {
+      setActionError('Vui lòng nhập tin nhắn gửi tới người báo lỗi.')
       return
     }
 
@@ -539,7 +548,7 @@ export default function AdminPage() {
       if (questionReportContext) {
         const { error: announcementError } = await supabase.from('announcements').insert({
           title: 'Câu hỏi bạn báo lỗi đã được cập nhật',
-          message: `Quản trị viên đã cập nhật câu hỏi #${editingQuestion.id} trong văn bản "${questionReportContext.law_document_title}" theo phản ánh của bạn.`,
+          message: questionReportMessage.trim(),
           target_user_id: questionReportContext.user_id,
           question_report_id: questionReportContext.id,
         })
@@ -1242,10 +1251,15 @@ export default function AdminPage() {
             saving={questionSaving}
             error={actionError}
             question={editingQuestion}
+            document={editingQuestion
+              ? documents.find((document) => document.id === editingQuestion.law_document_id) ?? null
+              : null}
             draft={questionDraft}
             report={questionReportContext}
+            reportMessage={questionReportMessage}
             onClose={closeQuestionEditor}
             onChange={(field, value) => setQuestionDraft((current) => current ? { ...current, [field]: value } : current)}
+            onReportMessageChange={setQuestionReportMessage}
             onSave={saveEditedQuestion}
           />
         )}
@@ -1347,20 +1361,26 @@ function QuestionEditorModal({
   saving,
   error,
   question,
+  document,
   draft,
   report,
+  reportMessage,
   onClose,
   onChange,
+  onReportMessageChange,
   onSave,
 }: {
   loading: boolean
   saving: boolean
   error: string
   question: EditableQuestion | null
+  document: Pick<LawDocument, 'code' | 'title'> | null
   draft: QuestionDraft | null
   report: QuestionReport | null
+  reportMessage: string
   onClose: () => void
   onChange: <K extends keyof QuestionDraft>(field: K, value: QuestionDraft[K]) => void
+  onReportMessageChange: (value: string) => void
   onSave: (event: React.FormEvent<HTMLFormElement>) => void
 }) {
   return (
@@ -1374,6 +1394,18 @@ function QuestionEditorModal({
             <h2 id="question-editor-title" className="mt-1 text-xl font-bold text-slate-950">
               {question ? `Câu hỏi #${question.id}` : 'Đang tải câu hỏi...'}
             </h2>
+            {question && (
+              <dl className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Số hiệu văn bản</dt>
+                  <dd className="mt-0.5 font-bold text-slate-800">{document?.code ?? 'Chưa có thông tin'}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Tên văn bản</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-800">{document?.title ?? report?.law_document_title ?? 'Chưa có thông tin'}</dd>
+                </div>
+              </dl>
+            )}
             {report && <p className="mt-2 text-sm text-slate-600">Báo lỗi #{report.id} · Người dùng sẽ được nhận thông báo riêng sau khi lưu.</p>}
           </div>
           <button type="button" onClick={onClose} disabled={saving} aria-label="Đóng trình sửa câu hỏi" className="rounded-lg px-3 py-2 text-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50">×</button>
@@ -1412,6 +1444,22 @@ function QuestionEditorModal({
               Giải thích
               <textarea rows={4} value={draft.explanation ?? ''} onChange={(event) => onChange('explanation', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500" />
             </label>
+
+            {report && (
+              <label className="block text-sm font-semibold text-slate-700">
+                Tin nhắn gửi tới người báo lỗi
+                <textarea
+                  required
+                  maxLength={3000}
+                  rows={3}
+                  value={reportMessage}
+                  onChange={(event) => onReportMessageChange(event.target.value)}
+                  placeholder="Nhập nội dung thông báo riêng gửi tới người dùng..."
+                  className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 px-3.5 py-3 text-sm leading-6 outline-none focus:border-emerald-500"
+                />
+                <span className="mt-1 block text-right text-[11px] font-normal text-slate-400">{reportMessage.length}/3000</span>
+              </label>
+            )}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
               <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hủy</button>

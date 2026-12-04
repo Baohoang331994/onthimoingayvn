@@ -69,7 +69,10 @@ type DocumentCard = {
 type LeaderboardEntry = {
   id: string
   name: string
-  achievementScore: number
+  correctAnswers: number
+  wrongAnswers: number
+  skippedQuestions: number
+  examAttempts: number
 }
 
 type Announcement = {
@@ -296,13 +299,24 @@ export default function Home() {
           .map((entry: {
             user_id: string
             display_name: string
-            achievement_score: number | string
+            correct_answers: number | string
+            wrong_answers: number | string
+            skipped_questions: number | string
+            exam_attempts: number | string
           }) => ({
             id: entry.user_id,
             name: entry.display_name,
-            achievementScore: Number(entry.achievement_score),
+            correctAnswers: Number(entry.correct_answers),
+            wrongAnswers: Number(entry.wrong_answers),
+            skippedQuestions: Number(entry.skipped_questions),
+            examAttempts: Number(entry.exam_attempts),
           }))
-          .filter((entry: LeaderboardEntry) => Number.isFinite(entry.achievementScore))
+          .filter((entry: LeaderboardEntry) =>
+            Number.isFinite(entry.correctAnswers)
+            && Number.isFinite(entry.wrongAnswers)
+            && Number.isFinite(entry.skippedQuestions)
+            && Number.isFinite(entry.examAttempts),
+          )
 
         if (active) setLeaderboard(entries)
       } catch (err) {
@@ -621,8 +635,18 @@ export default function Home() {
             <div className="min-w-0 flex-1">
               <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Chào mừng trở lại!</h2>
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
-              <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-white/80 p-4 shadow-sm">
-                <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng</h3>
+              <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/40 to-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Xếp hạng 3 ngày gần nhất</h3>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                      Tổng hợp mọi đề; xếp theo câu đúng, rồi ít sai, ít bỏ trống và nhiều lượt thi. Tối thiểu 20 câu.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">
+                    Cập nhật liên tục
+                  </span>
+                </div>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
                 ) : leaderboardError ? (
@@ -631,16 +655,16 @@ export default function Home() {
                     <p className="mt-1 text-xs text-rose-600">Kiểm tra hàm bảng xếp hạng đã được tạo trong Supabase bằng tệp leaderboard.sql.</p>
                   </div>
                 ) : leaderboard.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">Chưa có lượt thi hoàn thành trong 3 ngày gần nhất.</p>
+                  <p className="mt-3 text-sm text-slate-500">Chưa có người đạt tối thiểu 20 câu trong 3 ngày gần nhất.</p>
                 ) : (
-                  <ol className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <ol className="mt-3 space-y-2">
                     {leaderboard.map((entry, index) => {
                       const rank = LEADERBOARD_RANKS[index]
                       return (
-                        <li key={entry.id} className={`min-w-0 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
-                            <span className="min-w-0 flex-1 truncate text-sm font-extrabold" title={entry.name}>
+                        <li key={entry.id} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
+                          <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-extrabold" title={entry.name}>
                               <span className="sr-only">{entry.name}</span>
                               <span aria-hidden="true">
                                 {splitGraphemes(entry.name).map((letter, letterIndex) => (
@@ -653,17 +677,15 @@ export default function Home() {
                                   </span>
                                 ))}
                               </span>
-                            </span>
+                            </p>
+                            <p className="mt-0.5 truncate text-[10px] leading-4 text-slate-600">
+                              Sai {entry.wrongAnswers.toLocaleString('vi-VN')} · Bỏ trống {entry.skippedQuestions.toLocaleString('vi-VN')} · {entry.examAttempts.toLocaleString('vi-VN')} lượt thi
+                            </p>
                           </div>
-                          <p className="mt-1.5 pl-7 text-[11px] font-semibold text-slate-600">
-                            <span
-                              className="inline-flex rounded-full bg-white px-2 py-1 text-emerald-700"
-                              aria-label={`${entry.achievementScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm thành tích`}
-                              title="(Tổng câu đúng + tổng câu sai + tổng câu bỏ trống) chia cho 3"
-                            >
-                              {entry.achievementScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm
-                            </span>
-                          </p>
+                          <span className="shrink-0 rounded-lg bg-white/80 px-2.5 py-1 text-right text-emerald-800">
+                            <span className="text-base font-black tabular-nums">{entry.correctAnswers.toLocaleString('vi-VN')}</span>
+                            <span className="ml-1 text-[10px] font-semibold">đúng</span>
+                          </span>
                         </li>
                       )
                     })}
