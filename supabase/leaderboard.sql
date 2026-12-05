@@ -83,3 +83,20 @@ $$;
 
 revoke all on function public.get_top_exam_leaderboard() from public;
 grant execute on function public.get_top_exam_leaderboard() to authenticated;
+
+create or replace function public.get_total_exam_attempts()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)
+  from public.exam_sessions es
+  where auth.uid() is not null
+    and es.completed_at is not null
+    and es.is_preview = false;
+$$;
+
+revoke all on function public.get_total_exam_attempts() from public;
+grant execute on function public.get_total_exam_attempts() to authenticated;

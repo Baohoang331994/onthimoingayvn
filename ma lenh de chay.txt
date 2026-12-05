@@ -5,9 +5,10 @@ npm.cmd run dev
 
 Cập nhập dự án:
 git add .
-git commit -m "cập nhập hiệu ứng"
+git commit -m "cập nhập hiệu xep hang"
 git push
 hoặc
 git push -u origin main
 
-
+- Thêm dòng chữ nhỏ màu xám ở bảng xếp hạng "Tự làm mới sau 3 ngày"
+- Vẫn ở khung này ở phần "Văn bản", "Câu hỏi", "Đề thi" hãy thêm thông số "Tổng số lượt làm bài" tức tổng số lần của các tài khoản cộng lại hoặc thiết kế theo ý của bạn để giao diện dễ nhìn và gọn.

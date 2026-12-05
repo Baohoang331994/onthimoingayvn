@@ -116,6 +116,26 @@ create policy "Premium documents require Premium accounts"
     )
   );
 
+create or replace function public.get_document_question_counts()
+returns table (
+  law_document_id uuid,
+  question_count bigint
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select d.id, count(q.id)::bigint
+  from public.law_documents d
+  left join public.questions q on q.law_document_id = d.id
+  where auth.uid() is not null
+  group by d.id;
+$$;
+
+revoke all on function public.get_document_question_counts() from public;
+grant execute on function public.get_document_question_counts() to authenticated;
+
 -- Grant Premium only after confirming payment:
 -- update public.profiles set is_premium = true where id = '<auth.users id>';
 -- Lock a law document:

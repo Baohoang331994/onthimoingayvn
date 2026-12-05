@@ -146,6 +146,8 @@ export default function Home() {
   const [documents, setDocuments] = useState<DocumentCard[]>([])
   const [totalQuestions, setTotalQuestions] = useState(0)
   const [totalExams, setTotalExams] = useState(0)
+  const [totalExamAttempts, setTotalExamAttempts] = useState<number | null>(null)
+  const [examAttemptsError, setExamAttemptsError] = useState('')
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [leaderboardLoading, setLeaderboardLoading] = useState(true)
   const [leaderboardError, setLeaderboardError] = useState('')
@@ -245,31 +247,28 @@ export default function Home() {
 
         const docs = (docRows ?? []) as LawDocument[]
 
-        const cards = await Promise.all(
-          docs.map(async (doc): Promise<DocumentCard> => {
-            if (doc.premium_only && !isPremiumUser) {
-              return { doc, questionCount: 0, examCount: 0 }
-            }
+        const { data: countRows, error: countError } = await supabase.rpc('get_document_question_counts')
+        if (countError) throw new Error(`Không đếm được số câu hỏi: ${countError.message}`)
+        if (!countRows) throw new Error('Không nhận được số lượng câu hỏi.')
 
-            const { count, error: countError } = await supabase
-              .from('questions')
-              .select('id', { count: 'exact', head: true })
-              .eq('law_document_id', doc.id)
-
-            if (countError) {
-              throw new Error(`Không đếm được câu hỏi của ${doc.code}: ${countError.message}`)
-            }
-            if (count === null) {
-              throw new Error(`Không nhận được số lượng câu hỏi của ${doc.code}.`)
-            }
-
-            return {
-              doc,
-              questionCount: count,
-              examCount: count > 0 ? Math.ceil(count / QUESTIONS_PER_EXAM) : 0,
-            }
-          }),
+        const questionCounts = new Map<string, number>(
+          countRows.map((row: { law_document_id: string; question_count: number | string }) => [
+            row.law_document_id,
+            Number(row.question_count),
+          ] as [string, number]),
         )
+        const cards = docs.map((doc): DocumentCard => {
+          const questionCount = questionCounts.get(doc.id)
+          if (questionCount === undefined || !Number.isSafeInteger(questionCount) || questionCount < 0) {
+            throw new Error(`Số lượng câu hỏi của ${doc.code} không hợp lệ.`)
+          }
+
+          return {
+            doc,
+            questionCount,
+            examCount: questionCount > 0 ? Math.ceil(questionCount / QUESTIONS_PER_EXAM) : 0,
+          }
+        })
 
         setDocuments(cards)
         setTotalQuestions(cards.reduce((sum, c) => sum + c.questionCount, 0))
@@ -338,6 +337,40 @@ export default function Home() {
     }
 
     loadLeaderboard()
+    return () => {
+      active = false
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (!session) return
+
+    let active = true
+    const loadTotalExamAttempts = async () => {
+      setTotalExamAttempts(null)
+      setExamAttemptsError('')
+      try {
+        const { data, error } = await supabase.rpc('get_total_exam_attempts')
+        if (error) throw error
+
+        const count = Number(data)
+        if (!Number.isSafeInteger(count) || count < 0) {
+          throw new Error('Số lượt làm bài nhận được không hợp lệ.')
+        }
+        if (active) setTotalExamAttempts(count)
+      } catch (err) {
+        console.error('Lỗi tải tổng số lượt làm bài:', err)
+        if (active) {
+          setExamAttemptsError(
+            err instanceof Error
+              ? `Không tải được số liệu: ${err.message}`
+              : 'Không tải được số liệu lượt làm bài.',
+          )
+        }
+      }
+    }
+
+    void loadTotalExamAttempts()
     return () => {
       active = false
     }
@@ -456,6 +489,9 @@ export default function Home() {
       normalizeSearchText(value).includes(normalizedSearchTerm),
     ),
   )
+  const lockedDocumentCard = lockedDocument
+    ? documents.find((item) => item.doc.id === lockedDocument.id)
+    : undefined
 
   if (checking) {
     return (
@@ -641,6 +677,7 @@ export default function Home() {
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/40 to-white p-4 shadow-sm">
                 <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng người dùng</h3>
+                <p className="mt-0.5 text-xs text-slate-500">Tự làm mới sau 3 ngày</p>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
                 ) : leaderboardError ? (
@@ -698,7 +735,7 @@ export default function Home() {
                 )}
               </section>
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
               <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
                 <p className="text-xl font-bold text-slate-900 sm:text-2xl">{documents.length}</p>
                 <p className="mt-0.5 text-[10px] leading-tight text-slate-500 sm:text-[11px]">Văn bản</p>
@@ -710,6 +747,21 @@ export default function Home() {
               <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
                 <p className="text-xl font-bold text-slate-900 sm:text-2xl">{totalExams}</p>
                 <p className="mt-0.5 text-[10px] leading-tight text-slate-500 sm:text-[11px]">Đề thi</p>
+              </div>
+              <div className="min-w-0 rounded-xl border border-white bg-white/85 px-2 py-2.5 text-center shadow-sm sm:px-4 sm:py-3">
+                <p className="text-xl font-bold text-slate-900 sm:text-2xl">
+                  {totalExamAttempts === null
+                    ? (examAttemptsError ? '—' : '...')
+                    : totalExamAttempts.toLocaleString('vi-VN')}
+                </p>
+                <p
+                  className={`mt-0.5 text-[10px] leading-tight sm:text-[11px] ${
+                    examAttemptsError ? 'text-rose-600' : 'text-slate-500'
+                  }`}
+                  title={examAttemptsError || undefined}
+                >
+                  {examAttemptsError ? 'Không tải được số liệu' : 'Tổng lượt làm bài'}
+                </p>
               </div>
             </div>
           </div>
@@ -840,14 +892,14 @@ export default function Home() {
                       <div className={`rounded-xl border px-3 py-2.5 text-center ${
                         isLocked ? 'border-amber-200 bg-white/70' : isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-slate-100 bg-slate-50'
                       }`}>
-                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>{isLocked ? '🔒' : item.questionCount}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{isLocked ? 'Nội dung Premium' : 'Câu hỏi'}</p>
+                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-slate-800'}`}>{item.questionCount.toLocaleString('vi-VN')}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Câu hỏi</p>
                       </div>
                       <div className={`rounded-xl border px-3 py-2.5 text-center ${
                         isLocked ? 'border-amber-200 bg-white/70' : isUnavailable ? 'border-slate-200 bg-slate-200/60' : 'border-teal-100 bg-teal-50/70'
                       }`}>
-                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-teal-700'}`}>{isLocked ? '—' : item.examCount}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{isLocked ? 'Mở với Premium' : 'Đề thi'}</p>
+                        <p className={`text-lg font-bold ${isLocked ? 'text-amber-700' : isUnavailable ? 'text-slate-500' : 'text-teal-700'}`}>{item.examCount.toLocaleString('vi-VN')}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Đề thi</p>
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
@@ -875,7 +927,7 @@ export default function Home() {
                         aria-label={`${item.doc.short_title || item.doc.title} chỉ dành cho tài khoản Premium`}
                         className="block w-full rounded-xl border border-amber-200 bg-amber-100 py-2.5 text-center text-sm font-semibold text-amber-800 transition hover:border-amber-300 hover:bg-amber-200/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
                       >
-                        🔒 Chỉ dành cho Premium
+                        ✨ Khám phá nội dung Premium
                       </button>
                     ) : isUnavailable ? (
                       <span
@@ -992,46 +1044,64 @@ export default function Home() {
             aria-modal="true"
             aria-labelledby="premium-lock-title"
             aria-describedby="premium-lock-description"
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl sm:p-7"
           >
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-2xl" aria-hidden="true">
-              🔒
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-amber-100 to-orange-100 text-3xl shadow-sm" aria-hidden="true">
+              ✨
             </div>
-            <h2 id="premium-lock-title" className="mt-4 text-center text-xl font-bold text-slate-900">
-              Tài liệu Premium
+            <h2 id="premium-lock-title" className="mt-4 text-center text-xl font-extrabold text-slate-900">
+              Mở khóa trọn bộ ôn tập
             </h2>
             <p id="premium-lock-description" className="mt-3 text-center text-sm leading-relaxed text-slate-600">
-              <span className="font-semibold text-slate-800">
+              Khám phá nội dung Premium của <span className="font-semibold text-slate-800">
                 {lockedDocument.code} — {lockedDocument.short_title || lockedDocument.title}
               </span>{' '}
-              chỉ dành cho tài khoản Premium. Tài khoản Free chưa thể mở văn bản và câu hỏi này.
+              và bắt đầu luyện tập ngay khi nâng cấp tài khoản.
             </p>
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-              <p className="text-center text-sm font-semibold text-amber-900">Để mở khóa hãy liên hệ:</p>
-              <div className="mt-2 space-y-2 text-center text-sm">
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-center">
+                <p className="text-xl font-extrabold text-amber-800">{lockedDocumentCard?.questionCount.toLocaleString('vi-VN')}</p>
+                <p className="mt-0.5 text-xs font-medium text-amber-900">câu hỏi đang chờ bạn</p>
+              </div>
+              <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-3 text-center">
+                <p className="text-xl font-extrabold text-teal-800">{lockedDocumentCard?.examCount.toLocaleString('vi-VN')}</p>
+                <p className="mt-0.5 text-xs font-medium text-teal-900">đề thi để luyện tập</p>
+              </div>
+            </div>
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4">
+              <p className="text-center text-sm font-bold text-slate-800">Mở Premium để bắt đầu học ngay</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <a
-                  href="tel:+840369632108"
-                  className="block font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-4 hover:text-emerald-900"
-                >
-                  SĐT + Zalo: 0369632108
-                </a>
-                <a
-                  href="https://www.facebook.com/bao.vu.240283"
+                  href="https://zalo.me/0369632108"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-4 hover:text-emerald-900"
+                  className="block rounded-lg bg-emerald-600 px-4 py-2.5 text-center text-sm font-bold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                 >
-                  Link FB
+                  Nhắn Zalo để mở ngay
+                </a>
+                <a
+                  href="tel:+840369632108"
+                  className="block rounded-lg border border-emerald-200 bg-white px-4 py-2.5 text-center text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                >
+                  Gọi 0369 632 108
                 </a>
               </div>
+              <a
+                href="https://www.facebook.com/bao.vu.240283"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 block text-center text-xs font-semibold text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-emerald-800"
+              >
+                Hoặc liên hệ qua Facebook
+              </a>
             </div>
             <button
               type="button"
               autoFocus
               onClick={() => setLockedDocument(null)}
-              className="mt-5 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+              className="mt-4 w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
             >
-              Đã hiểu
+              Để tôi xem thêm
             </button>
           </section>
         </div>
