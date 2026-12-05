@@ -816,8 +816,13 @@ export default function Home() {
                             {item.doc.code}
                           </span>
                           {item.doc.premium_only && (
-                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                            <span className="document-premium-badge rounded-md border border-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-950">
                               Premium
+                            </span>
+                          )}
+                          {!item.doc.premium_only && (
+                            <span className="document-free-badge rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                              Free
                             </span>
                           )}
                         </div>
