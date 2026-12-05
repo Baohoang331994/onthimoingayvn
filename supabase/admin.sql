@@ -444,6 +444,30 @@ begin
         limit 50
       ) r
     ), '[]'::jsonb),
+    'mostActiveAccounts', coalesce((
+      select jsonb_agg(to_jsonb(r) order by r.count desc, r.title)
+      from (
+        select
+          p.id::text as id,
+          coalesce(
+            nullif(btrim(p.full_name), ''),
+            nullif(split_part(p.email, '@', 1), ''),
+            'Người học'
+          ) as title,
+          concat_ws(
+            ' · ',
+            nullif(btrim(p.email), ''),
+            case when p.is_premium then 'Tài khoản Premium' else 'Tài khoản Free' end
+          ) as detail,
+          count(*)::bigint as count
+        from public.exam_sessions es
+        join public.profiles p on p.id = es.user_id
+        where es.is_preview = false
+        group by p.id, p.full_name, p.email, p.is_premium
+        order by count(*) desc, title
+        limit 50
+      ) r
+    ), '[]'::jsonb),
     'correctQuestions', coalesce((
       with question_numbers as (
         select

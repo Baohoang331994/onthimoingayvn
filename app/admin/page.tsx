@@ -76,6 +76,7 @@ type RankingItem = {
 type AdminRankings = {
   popularDocuments: RankingItem[]
   popularExams: RankingItem[]
+  mostActiveAccounts: RankingItem[]
   correctQuestions: RankingItem[]
   incorrectQuestions: RankingItem[]
 }
@@ -1031,6 +1032,15 @@ export default function AdminPage() {
                     items={rankings.popularExams}
                     onRefresh={() => void refreshRanking('popularExams')}
                     refreshing={rankingRefreshing === 'popularExams'}
+                  />
+                  <RankingPanel
+                    title="50 tài khoản có lượt thi nhiều nhất"
+                    description="Xếp theo tổng số bài thi đã lưu, không tính bài xem trước."
+                    emptyText="Chưa có tài khoản nào có lượt thi."
+                    countLabel="lượt thi"
+                    items={rankings.mostActiveAccounts}
+                    onRefresh={() => void refreshRanking('mostActiveAccounts')}
+                    refreshing={rankingRefreshing === 'mostActiveAccounts'}
                   />
                   <RankingPanel
                     title="100 câu được chọn đúng nhiều nhất"

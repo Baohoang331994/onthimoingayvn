@@ -7,6 +7,7 @@ create or replace function public.get_top_exam_leaderboard()
 returns table (
   user_id uuid,
   display_name text,
+  is_premium boolean,
   correct_answers numeric,
   wrong_answers numeric,
   skipped_questions numeric,
@@ -49,6 +50,7 @@ as $$
       nullif(split_part(p.email, '@', 1), ''),
       'Người học'
     ),
+    coalesce(p.is_premium, false),
     ut.correct_answers,
     ut.wrong_answers,
     ut.skipped_questions,

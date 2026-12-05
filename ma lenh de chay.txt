@@ -5,7 +5,7 @@ npm.cmd run dev
 
 Cập nhập dự án:
 git add .
-git commit -m "cập nhập PRE"
+git commit -m "cập nhập hiệu ứng"
 git push
 hoặc
 git push -u origin main

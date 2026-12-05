@@ -69,6 +69,7 @@ type DocumentCard = {
 type LeaderboardEntry = {
   id: string
   name: string
+  isPremium: boolean
   correctAnswers: number
   wrongAnswers: number
   skippedQuestions: number
@@ -148,6 +149,7 @@ export default function Home() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [leaderboardLoading, setLeaderboardLoading] = useState(true)
   const [leaderboardError, setLeaderboardError] = useState('')
+  const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0)
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [announcementsLoading, setAnnouncementsLoading] = useState(true)
   const [announcementsError, setAnnouncementsError] = useState('')
@@ -300,6 +302,7 @@ export default function Home() {
           .map((entry: {
             user_id: string
             display_name: string
+            is_premium: boolean
             correct_answers: number | string
             wrong_answers: number | string
             skipped_questions: number | string
@@ -307,6 +310,7 @@ export default function Home() {
           }) => ({
             id: entry.user_id,
             name: entry.display_name,
+            isPremium: entry.is_premium,
             correctAnswers: Number(entry.correct_answers),
             wrongAnswers: Number(entry.wrong_answers),
             skippedQuestions: Number(entry.skipped_questions),
@@ -338,7 +342,7 @@ export default function Home() {
     return () => {
       active = false
     }
-  }, [session])
+  }, [session, leaderboardRefreshKey])
 
   useEffect(() => {
     if (!session) return
@@ -641,12 +645,22 @@ export default function Home() {
                   <div>
                     <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Xếp hạng 3 ngày gần nhất</h3>
                     <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                      Tổng hợp mọi đề; xếp theo câu đúng, rồi ít sai, ít bỏ trống và nhiều lượt thi. Tối thiểu 20 câu.
+                      Bấm Làm mới để tính lại ngay dữ liệu 3 ngày gần nhất. Xếp theo câu đúng, rồi ít sai, ít bỏ trống và nhiều lượt thi; tối thiểu 20 câu.
                     </p>
                   </div>
-                  <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">
-                    Cập nhật liên tục
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">
+                      Top 3
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLeaderboardRefreshKey((key) => key + 1)}
+                      disabled={leaderboardLoading}
+                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:border-amber-400 hover:bg-amber-50 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {leaderboardLoading ? 'Đang tải...' : '↻ Làm mới'}
+                    </button>
+                  </div>
                 </div>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
@@ -665,18 +679,29 @@ export default function Home() {
                         <li key={entry.id} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2 ${rank.rowClass}`}>
                           <span aria-label={rank.label} title={rank.label} className="shrink-0 text-xl leading-none">{rank.medal}</span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-extrabold" title={entry.name}>
-                              <span className="sr-only">{entry.name}</span>
-                              <span aria-hidden="true">
-                                {splitGraphemes(entry.name).map((letter, letterIndex) => (
-                                  <span
-                                    key={`${letter}-${letterIndex}`}
-                                    className={`leaderboard-name-letter ${rank.nameClass}`}
-                                    style={{ animationDelay: `${(letterIndex % 14) * 45}ms` }}
-                                  >
-                                    {letter === ' ' ? '\u00a0' : letter}
-                                  </span>
-                                ))}
+                            <p className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-sm font-extrabold" title={entry.name}>
+                                <span className="sr-only">{entry.name}</span>
+                                <span aria-hidden="true">
+                                  {splitGraphemes(entry.name).map((letter, letterIndex) => (
+                                    <span
+                                      key={`${letter}-${letterIndex}`}
+                                      className={`leaderboard-name-letter ${rank.nameClass}`}
+                                      style={{ animationDelay: `${(letterIndex % 14) * 45}ms` }}
+                                    >
+                                      {letter === ' ' ? '\u00a0' : letter}
+                                    </span>
+                                  ))}
+                                </span>
+                              </span>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                                  entry.isPremium
+                                    ? 'document-premium-badge border border-amber-300 text-amber-950'
+                                    : 'document-free-badge border border-emerald-200 bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
+                                {entry.isPremium ? 'Premium' : 'Free'}
                               </span>
                             </p>
                             <p className="mt-0.5 truncate text-[10px] leading-4 text-slate-600">
