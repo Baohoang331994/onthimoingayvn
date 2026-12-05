@@ -149,7 +149,6 @@ export default function Home() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [leaderboardLoading, setLeaderboardLoading] = useState(true)
   const [leaderboardError, setLeaderboardError] = useState('')
-  const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0)
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [announcementsLoading, setAnnouncementsLoading] = useState(true)
   const [announcementsError, setAnnouncementsError] = useState('')
@@ -342,7 +341,7 @@ export default function Home() {
     return () => {
       active = false
     }
-  }, [session, leaderboardRefreshKey])
+  }, [session])
 
   useEffect(() => {
     if (!session) return
@@ -641,27 +640,7 @@ export default function Home() {
               <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Chào mừng trở lại!</h2>
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/40 to-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Xếp hạng 3 ngày gần nhất</h3>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                      Bấm Làm mới để tính lại ngay dữ liệu 3 ngày gần nhất. Xếp theo câu đúng, rồi ít sai, ít bỏ trống và nhiều lượt thi; tối thiểu 20 câu.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800">
-                      Top 3
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setLeaderboardRefreshKey((key) => key + 1)}
-                      disabled={leaderboardLoading}
-                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:border-amber-400 hover:bg-amber-50 disabled:cursor-wait disabled:opacity-60"
-                    >
-                      {leaderboardLoading ? 'Đang tải...' : '↻ Làm mới'}
-                    </button>
-                  </div>
-                </div>
+                <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Xếp hạng 3 ngày gần nhất</h3>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
                 ) : leaderboardError ? (

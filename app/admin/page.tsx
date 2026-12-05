@@ -121,6 +121,13 @@ type AccountProfile = {
   premium_activated_at: string | null
 }
 
+type UserLeaderboardEntry = {
+  id: string
+  name: string
+  isPremium: boolean
+  correctAnswers: number
+}
+
 type AdminTab = 'overview' | 'reports' | 'requests' | 'announcements' | 'documents' | 'question-editor' | 'users'
 
 const TABS: { id: AdminTab; label: string; icon: string }[] = [
@@ -217,6 +224,8 @@ export default function AdminPage() {
     update_status: 'stable',
   })
   const [profiles, setProfiles] = useState<AccountProfile[]>([])
+  const [userLeaderboard, setUserLeaderboard] = useState<UserLeaderboardEntry[] | null>(null)
+  const [userLeaderboardLoading, setUserLeaderboardLoading] = useState(false)
   const [requesterProfiles, setRequesterProfiles] = useState<AccountProfile[]>([])
   const [userSearch, setUserSearch] = useState('')
   const [announcementTitle, setAnnouncementTitle] = useState('')
@@ -483,6 +492,41 @@ export default function AdminPage() {
       setActionError(`Không thể làm mới bảng xếp hạng: ${getErrorMessage(error)}`)
     } finally {
       setRankingRefreshing(null)
+    }
+  }
+
+  const refreshUserLeaderboard = async () => {
+    const confirmed = window.confirm(
+      'Làm mới bảng xếp hạng người dùng ngay? Bảng xếp hạng sẽ được tính lại theo dữ liệu 3 ngày gần nhất. Thao tác này không thay đổi lịch sử thi.',
+    )
+    if (!confirmed) return
+
+    setUserLeaderboardLoading(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const { data, error } = await supabase.rpc('get_top_exam_leaderboard')
+      if (error) throw error
+      if (!data) throw new Error('Không nhận được bảng xếp hạng từ Supabase.')
+
+      const entries: UserLeaderboardEntry[] = data.map((entry: {
+        user_id: string
+        display_name: string
+        is_premium: boolean
+        correct_answers: number | string
+      }) => ({
+        id: entry.user_id,
+        name: entry.display_name,
+        isPremium: entry.is_premium,
+        correctAnswers: Number(entry.correct_answers),
+      }))
+      setUserLeaderboard(entries)
+      setNotice('Đã tính lại bảng xếp hạng người dùng theo dữ liệu hiện tại.')
+    } catch (error) {
+      console.error('Lỗi làm mới bảng xếp hạng người dùng:', error)
+      setActionError(`Không thể làm mới bảng xếp hạng: ${getErrorMessage(error)}`)
+    } finally {
+      setUserLeaderboardLoading(false)
     }
   }
 
@@ -1429,6 +1473,52 @@ export default function AdminPage() {
                 </div>
                 <input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Tìm Gmail hoặc UUID..." aria-label="Tìm tài khoản theo Gmail hoặc UUID" className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 sm:w-72" />
               </div>
+              <section aria-labelledby="account-leaderboard-title" className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 id="account-leaderboard-title" className="font-bold text-slate-900">Bảng xếp hạng người dùng</h2>
+                    <p className="mt-1 text-xs text-slate-500">Tính lại ngay theo dữ liệu 3 ngày gần nhất.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshUserLeaderboard()}
+                    disabled={userLeaderboardLoading}
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 transition hover:bg-amber-100 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {userLeaderboardLoading ? 'Đang làm mới...' : 'Làm mới bảng xếp hạng'}
+                  </button>
+                </div>
+                {userLeaderboardLoading ? (
+                  <p className="mt-4 text-sm text-slate-500">Đang truy vấn và tính lại bảng xếp hạng...</p>
+                ) : userLeaderboard ? (
+                  userLeaderboard.length > 0 ? (
+                    <ol className="mt-4 space-y-2">
+                      {userLeaderboard.map((entry, index) => (
+                        <li key={entry.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-bold text-slate-500 ring-1 ring-slate-200">
+                            {index + 1}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{entry.name}</span>
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                            entry.isPremium
+                              ? 'document-premium-badge border border-amber-300 text-amber-950'
+                              : 'document-free-badge border border-emerald-200 bg-emerald-50 text-emerald-800'
+                          }`}>
+                            {entry.isPremium ? 'Premium' : 'Free'}
+                          </span>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-emerald-800">
+                            {entry.correctAnswers.toLocaleString('vi-VN')} đúng
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="mt-4 text-sm text-slate-500">Chưa có người đạt điều kiện xếp hạng trong 3 ngày gần nhất.</p>
+                  )
+                ) : (
+                  <p className="mt-4 text-sm text-slate-500">Nhấn nút để truy vấn và tính lại bảng xếp hạng ngay.</p>
+                )}
+              </section>
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 {sortedProfiles.length === 0 ? <EmptyState text="Không tìm thấy tài khoản phù hợp." /> : sortedProfiles.map((profile) => (
                   <div key={profile.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 last:border-b-0 sm:px-5">
