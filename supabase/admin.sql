@@ -364,6 +364,35 @@ $$;
 revoke all on function public.admin_set_user_premium(uuid, boolean) from public;
 grant execute on function public.admin_set_user_premium(uuid, boolean) to authenticated;
 
+create or replace function public.admin_reset_leaderboard()
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  reset_at timestamptz;
+begin
+  if not (select public.is_current_user_admin()) then
+    raise exception 'Administrator access required';
+  end if;
+
+  insert into public.leaderboard_settings as settings (singleton, starts_at)
+  values (
+    true,
+    date_trunc('day', now() at time zone 'Asia/Ho_Chi_Minh') at time zone 'Asia/Ho_Chi_Minh'
+  )
+  on conflict (singleton)
+  do update set starts_at = excluded.starts_at
+  returning settings.starts_at into reset_at;
+
+  return reset_at;
+end;
+$$;
+
+revoke all on function public.admin_reset_leaderboard() from public;
+grant execute on function public.admin_reset_leaderboard() to authenticated;
+
 create or replace function public.get_admin_dashboard_stats()
 returns jsonb
 language plpgsql

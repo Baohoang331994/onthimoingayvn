@@ -497,7 +497,7 @@ export default function AdminPage() {
 
   const refreshUserLeaderboard = async () => {
     const confirmed = window.confirm(
-      'Làm mới bảng xếp hạng người dùng ngay? Bảng xếp hạng sẽ được tính lại theo dữ liệu 3 ngày gần nhất. Thao tác này không thay đổi lịch sử thi.',
+      'Xác nhận đặt lại mốc bảng xếp hạng từ 00:00 hôm nay theo giờ Việt Nam? Các lượt thi trước hôm nay sẽ không còn được tính. Lịch sử thi không bị xóa.',
     )
     if (!confirmed) return
 
@@ -505,6 +505,9 @@ export default function AdminPage() {
     setActionError('')
     setNotice('')
     try {
+      const { error: resetError } = await supabase.rpc('admin_reset_leaderboard')
+      if (resetError) throw resetError
+
       const { data, error } = await supabase.rpc('get_top_exam_leaderboard')
       if (error) throw error
       if (!data) throw new Error('Không nhận được bảng xếp hạng từ Supabase.')
@@ -521,7 +524,7 @@ export default function AdminPage() {
         correctAnswers: Number(entry.correct_answers),
       }))
       setUserLeaderboard(entries)
-      setNotice('Đã tính lại bảng xếp hạng người dùng theo dữ liệu hiện tại.')
+      setNotice('Đã đặt lại mốc và tính lại bảng xếp hạng từ 00:00 hôm nay.')
     } catch (error) {
       console.error('Lỗi làm mới bảng xếp hạng người dùng:', error)
       setActionError(`Không thể làm mới bảng xếp hạng: ${getErrorMessage(error)}`)
@@ -1477,7 +1480,7 @@ export default function AdminPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 id="account-leaderboard-title" className="font-bold text-slate-900">Bảng xếp hạng người dùng</h2>
-                    <p className="mt-1 text-xs text-slate-500">Tính lại ngay theo dữ liệu 3 ngày gần nhất.</p>
+                    <p className="mt-1 text-xs text-slate-500">Đặt lại mốc tính từ 00:00 hôm nay theo giờ Việt Nam.</p>
                   </div>
                   <button
                     type="button"
@@ -1513,7 +1516,7 @@ export default function AdminPage() {
                       ))}
                     </ol>
                   ) : (
-                    <p className="mt-4 text-sm text-slate-500">Chưa có người đạt điều kiện xếp hạng trong 3 ngày gần nhất.</p>
+                    <p className="mt-4 text-sm text-slate-500">Chưa có người đạt điều kiện xếp hạng từ mốc bắt đầu hiện tại.</p>
                   )
                 ) : (
                   <p className="mt-4 text-sm text-slate-500">Nhấn nút để truy vấn và tính lại bảng xếp hạng ngay.</p>

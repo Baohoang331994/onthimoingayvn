@@ -640,7 +640,7 @@ export default function Home() {
               <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Chào mừng trở lại!</h2>
               <p className="mt-1.5 text-sm text-slate-600">Chọn một văn bản luật bên dưới để bắt đầu ôn tập hôm nay.</p>
               <section aria-labelledby="leaderboard-title" className="mt-5 max-w-xl rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-amber-50/40 to-white p-4 shadow-sm">
-                <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Xếp hạng 3 ngày gần nhất</h3>
+                <h3 id="leaderboard-title" className="text-sm font-bold text-slate-800">🏆 Bảng xếp hạng người dùng</h3>
                 {leaderboardLoading ? (
                   <p className="mt-3 text-sm text-slate-500">Đang tải bảng xếp hạng...</p>
                 ) : leaderboardError ? (
@@ -649,7 +649,7 @@ export default function Home() {
                     <p className="mt-1 text-xs text-rose-600">Kiểm tra hàm bảng xếp hạng đã được tạo trong Supabase bằng tệp leaderboard.sql.</p>
                   </div>
                 ) : leaderboard.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">Chưa có người đạt tối thiểu 20 câu trong 3 ngày gần nhất.</p>
+                  <p className="mt-3 text-sm text-slate-500">Chưa có người đạt điều kiện xếp hạng từ mốc bắt đầu hiện tại.</p>
                 ) : (
                   <ol className="mt-3 space-y-2">
                     {leaderboard.map((entry, index) => {

@@ -1,6 +1,14 @@
 alter table public.exam_sessions
   add column if not exists is_preview boolean not null default false;
 
+create table if not exists public.leaderboard_settings (
+  singleton boolean primary key default true check (singleton),
+  starts_at timestamptz not null
+);
+
+alter table public.leaderboard_settings enable row level security;
+revoke all on table public.leaderboard_settings from public, anon, authenticated;
+
 drop function if exists public.get_top_exam_leaderboard();
 
 create or replace function public.get_top_exam_leaderboard()
@@ -18,14 +26,20 @@ stable
 security definer
 set search_path = ''
 as $$
-  with recent_sessions as (
+  with ranking_window as (
+    select coalesce(
+      (select settings.starts_at from public.leaderboard_settings settings where settings.singleton),
+      now() - interval '3 days'
+    ) as starts_at
+  ),
+  recent_sessions as (
     select
       es.user_id,
       es.correct_answers,
       es.wrong_answers,
       es.skipped_questions
     from public.exam_sessions es
-    where es.completed_at >= now() - interval '3 days'
+    where es.completed_at >= (select ranking_window.starts_at from ranking_window)
       and es.is_preview = false
   ),
   user_totals as (
