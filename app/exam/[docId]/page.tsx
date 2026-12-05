@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import type { Session } from '@supabase/supabase-js'
+import { QUESTIONS_PER_EXAM } from '../../../lib/exam'
 import { supabase } from '../../../lib/supabase'
 
 type Question = {
@@ -26,7 +27,6 @@ type ExamQuestion = Question & { originalAnswerByLetter: Record<AnswerLetter, An
 type QuestionReportType = 'wrong_answer' | 'question_error' | 'unclear' | 'other'
 
 const ANSWER_LETTERS: AnswerLetter[] = ['A', 'B', 'C', 'D']
-const QUESTIONS_PER_EXAM = 50
 const TIME_PER_QUESTION = 60 // giây
 const QUESTION_PAGE_SIZE = 1000
 
@@ -80,8 +80,7 @@ type ExamInfo = {
   isPartial: boolean
 }
 
-// Chia đề: Đề 1 = câu 1-50, Đề 2 = câu 51-100, ...
-// Đề cuối nếu thiếu 50 câu sẽ được bù bằng câu ngẫu nhiên (Phương án A)
+// Chia câu hỏi lần lượt; đề cuối nếu thiếu câu sẽ được bù bằng câu ngẫu nhiên.
 function buildExams(total: number): ExamInfo[] {
   const examCount = Math.max(1, Math.ceil(total / QUESTIONS_PER_EXAM))
   return Array.from({ length: examCount }, (_, i) => {

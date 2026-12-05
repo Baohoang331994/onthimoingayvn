@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Session } from '@supabase/supabase-js'
+import { QUESTIONS_PER_EXAM } from '../lib/exam'
 import { supabase } from '../lib/supabase'
 
-const QUESTIONS_PER_EXAM = 50
 const DOCUMENT_CARD_BORDER_COLORS = [
   'border-emerald-200/80 hover:border-emerald-300',
   'border-teal-200/80 hover:border-teal-300',
