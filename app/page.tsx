@@ -162,6 +162,7 @@ export default function Home() {
   const [requestError, setRequestError] = useState('')
   const [requestSent, setRequestSent] = useState(false)
   const [sendingRequest, setSendingRequest] = useState(false)
+  const [lockedDocument, setLockedDocument] = useState<LawDocument | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -859,12 +860,14 @@ export default function Home() {
 
                   <div className="px-5 pb-5">
                     {isLocked ? (
-                      <span
+                      <button
+                        type="button"
+                        onClick={() => setLockedDocument(item.doc)}
                         aria-label={`${item.doc.short_title || item.doc.title} chỉ dành cho tài khoản Premium`}
-                        className="block w-full cursor-not-allowed rounded-xl border border-amber-200 bg-amber-100 py-2.5 text-center text-sm font-semibold text-amber-800"
+                        className="block w-full rounded-xl border border-amber-200 bg-amber-100 py-2.5 text-center text-sm font-semibold text-amber-800 transition hover:border-amber-300 hover:bg-amber-200/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
                       >
                         🔒 Chỉ dành cho Premium
-                      </span>
+                      </button>
                     ) : isUnavailable ? (
                       <span
                         aria-label={`${item.doc.short_title || item.doc.title} chưa có câu hỏi và đề thi`}
@@ -966,6 +969,64 @@ export default function Home() {
           </form>
         </section>
       </main>
+
+      {lockedDocument && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setLockedDocument(null)
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="premium-lock-title"
+            aria-describedby="premium-lock-description"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-2xl" aria-hidden="true">
+              🔒
+            </div>
+            <h2 id="premium-lock-title" className="mt-4 text-center text-xl font-bold text-slate-900">
+              Tài liệu Premium
+            </h2>
+            <p id="premium-lock-description" className="mt-3 text-center text-sm leading-relaxed text-slate-600">
+              <span className="font-semibold text-slate-800">
+                {lockedDocument.code} — {lockedDocument.short_title || lockedDocument.title}
+              </span>{' '}
+              chỉ dành cho tài khoản Premium. Tài khoản Free chưa thể mở văn bản và câu hỏi này.
+            </p>
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+              <p className="text-center text-sm font-semibold text-amber-900">Để mở khóa hãy liên hệ:</p>
+              <div className="mt-2 space-y-2 text-center text-sm">
+                <a
+                  href="tel:+840369632108"
+                  className="block font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-4 hover:text-emerald-900"
+                >
+                  SĐT + Zalo: 0369632108
+                </a>
+                <a
+                  href="https://www.facebook.com/bao.vu.240283"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-4 hover:text-emerald-900"
+                >
+                  Link FB
+                </a>
+              </div>
+            </div>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setLockedDocument(null)}
+              className="mt-5 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+            >
+              Đã hiểu
+            </button>
+          </section>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="border-t border-slate-200/70 bg-white py-6">

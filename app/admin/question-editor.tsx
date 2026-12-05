@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 
 type DocumentChoice = {
@@ -23,7 +23,7 @@ type QuestionRecord = {
 
 type QuestionDraft = Omit<QuestionRecord, 'id'>
 type ImportMode = 'add' | 'update'
-type ImportRow = QuestionDraft & { question_id?: number }
+type ImportRow = QuestionDraft & { question_id?: number; law_document_id?: string }
 
 const QUESTION_FIELDS = [
   'question_id',
@@ -109,6 +109,8 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
   const [draft, setDraft] = useState<QuestionDraft | null>(null)
   const [importMode, setImportMode] = useState<ImportMode>('add')
   const [importFile, setImportFile] = useState<File | null>(null)
+  const [quickUpdateFile, setQuickUpdateFile] = useState<File | null>(null)
+  const quickUpdateInputRef = useRef<HTMLInputElement>(null)
   const [questionLoading, setQuestionLoading] = useState(false)
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
@@ -337,8 +339,11 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
     }
   }
 
-  const parseWorkbook = async (file: File, mode: ImportMode) => {
-    if (!selectedDocument) throw new Error('Hãy chọn văn bản trước khi nhập câu hỏi.')
+  const parseWorkbook = async (file: File, mode: ImportMode, globalUpdate = false) => {
+    if (globalUpdate && mode !== 'update') {
+      throw new Error('Cập nhật nhanh chỉ hỗ trợ sửa câu hỏi hiện có.')
+    }
+    if (!globalUpdate && !selectedDocument) throw new Error('Hãy chọn văn bản trước khi nhập câu hỏi.')
     if (file.size > MAX_FILE_BYTES) throw new Error('File Excel phải nhỏ hơn 10 MB.')
 
     const { default: ExcelJS } = await import('exceljs')
@@ -354,7 +359,7 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
       readCellText(sheet.getRow(1).getCell(index + 1).value, 1, 'tiêu đề cột').toLowerCase(),
     )
     const headerIndexes = new Map(headers.map((header, index) => [header, index + 1]))
-    const requiredHeaders = QUESTION_FIELDS
+    const requiredHeaders = globalUpdate ? [...QUESTION_FIELDS, 'law_document_id'] : QUESTION_FIELDS
     const missingHeader = requiredHeaders.find((header) => !headerIndexes.has(header))
     if (missingHeader) throw new Error(`Thiếu cột "${missingHeader}" trong file Excel.`)
 
@@ -377,6 +382,14 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
         option_d: valueFor('option_d'),
         correct_answer: answer as QuestionDraft['correct_answer'],
         explanation: valueFor('explanation'),
+      }
+
+      if (globalUpdate) {
+        const documentId = valueFor('law_document_id')
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(documentId)) {
+          throw new Error(`Dòng ${rowNumber}: law_document_id phải là UUID hợp lệ.`)
+        }
+        rowData.law_document_id = documentId
       }
 
       if (mode === 'update') {
@@ -428,6 +441,51 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
     }
   }
 
+  const importQuickUpdates = async () => {
+    if (!quickUpdateFile) return
+    setWorking('quick-update')
+    setError('')
+    setNotice('')
+    try {
+      const rows = await parseWorkbook(quickUpdateFile, 'update', true)
+      const questionRows = rows.map((row, index) => {
+        if (!row.question_id || !row.law_document_id) {
+          throw new Error(`Dòng ${index + 2}: thiếu question_id hoặc law_document_id.`)
+        }
+        return {
+          question_id: row.question_id,
+          law_document_id: row.law_document_id,
+          question_text: row.question_text,
+          option_a: row.option_a,
+          option_b: row.option_b,
+          option_c: row.option_c,
+          option_d: row.option_d,
+          correct_answer: row.correct_answer,
+          explanation: row.explanation,
+        }
+      })
+      const { data, error: importError } = await supabase.rpc('admin_update_questions_by_id', {
+        question_rows: questionRows,
+      })
+      if (importError) throw importError
+      const count = Number(data ?? questionRows.length)
+      setQuickUpdateFile(null)
+      if (quickUpdateInputRef.current) quickUpdateInputRef.current.value = ''
+      setNotice(`Đã cập nhật ${count.toLocaleString('vi-VN')} câu hỏi theo ID trên các văn bản tương ứng.`)
+      if (selectedDocument) {
+        await Promise.all([
+          loadQuestions(selectedDocument, questionSearch),
+          loadQuestionCount(selectedDocument),
+        ])
+      }
+    } catch (caught) {
+      console.error('Lỗi cập nhật nhanh câu hỏi từ Excel:', caught)
+      setError(caught instanceof Error ? caught.message : 'Không thể cập nhật câu hỏi từ file Excel.')
+    } finally {
+      setWorking('')
+    }
+  }
+
   const updateDraft = (field: keyof QuestionDraft, value: string) => {
     setDraft((current) => current ? { ...current, [field]: value } : current)
   }
@@ -441,6 +499,32 @@ export default function QuestionEditor({ documents }: { documents: DocumentChoic
 
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
       {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+
+      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-emerald-950">Cập nhật nhanh bằng Excel · không cần chọn văn bản</h3>
+            <p className="mt-1 max-w-3xl text-sm leading-5 text-emerald-900/80">
+              Dùng file xuất từ bảng “100 câu được chọn đúng/sai nhiều nhất”. Hệ thống đối chiếu question_id và law_document_id, chỉ sửa câu hiện có.
+            </p>
+          </div>
+          <span className="rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-emerald-800">Tối đa {MAX_IMPORT_ROWS} câu/file</span>
+        </div>
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <input
+            ref={quickUpdateInputRef}
+            type="file"
+            accept=".xlsx"
+            aria-label="Chọn file Excel để cập nhật nhanh câu hỏi theo ID"
+            onChange={(event) => setQuickUpdateFile(event.target.files?.[0] ?? null)}
+            className="min-w-0 flex-1 rounded-xl border border-emerald-200 bg-white px-2 py-2 text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-2 file:py-1.5 file:text-xs file:font-semibold"
+          />
+          <button type="button" disabled={working !== '' || !quickUpdateFile} onClick={() => void importQuickUpdates()} className="shrink-0 rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">
+            {working === 'quick-update' ? 'Đang cập nhật...' : 'Cập nhật theo ID'}
+          </button>
+        </div>
+        {quickUpdateFile && <p className="mt-2 truncate text-[11px] text-emerald-900/70">{quickUpdateFile.name} · {(quickUpdateFile.size / 1024).toFixed(0)} KB</p>}
+      </section>
 
       <div className="grid items-start gap-5 xl:grid-cols-[310px_minmax(0,1fr)]">
         <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -329,6 +329,14 @@ create policy "Administrators can update law document settings"
   to authenticated
   using ((select public.is_current_user_admin()))
   with check ((select public.is_current_user_admin()));
+drop policy if exists "Administrators can insert law documents" on public.law_documents;
+create policy "Administrators can insert law documents"
+  on public.law_documents
+  for insert
+  to authenticated
+  with check ((select public.is_current_user_admin()));
+grant insert (code, title, short_title, premium_only, last_updated_at, update_status)
+  on public.law_documents to authenticated;
 grant update (premium_only, last_updated_at, new_questions_count, update_status)
   on public.law_documents to authenticated;
 
@@ -720,6 +728,115 @@ $$;
 
 revoke all on function public.admin_import_questions(uuid, text, jsonb) from public;
 grant execute on function public.admin_import_questions(uuid, text, jsonb) to authenticated;
+
+create or replace function public.admin_update_questions_by_id(question_rows jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  submitted_count integer;
+  unique_id_count integer;
+  affected_count integer;
+begin
+  if not (select public.is_current_user_admin()) then
+    raise exception 'Administrator access required';
+  end if;
+
+  if question_rows is null or jsonb_typeof(question_rows) <> 'array' then
+    raise exception 'Question data must be a JSON array';
+  end if;
+
+  submitted_count := jsonb_array_length(question_rows);
+  if submitted_count < 1 or submitted_count > 500 then
+    raise exception 'Update must contain between 1 and 500 questions';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_to_recordset(question_rows) as item(
+      question_text text,
+      option_a text,
+      option_b text,
+      option_c text,
+      option_d text,
+      correct_answer text
+    )
+    where nullif(btrim(item.question_text), '') is null
+      or nullif(btrim(item.option_a), '') is null
+      or nullif(btrim(item.option_b), '') is null
+      or nullif(btrim(item.option_c), '') is null
+      or nullif(btrim(item.option_d), '') is null
+      or nullif(btrim(item.correct_answer), '') is null
+      or upper(btrim(item.correct_answer)) not in ('A', 'B', 'C', 'D')
+  ) then
+    raise exception 'Every question must include text, four options, and a valid correct answer';
+  end if;
+
+  select count(*), count(distinct item.question_id)
+  into submitted_count, unique_id_count
+  from jsonb_to_recordset(question_rows) as item(
+    question_id bigint,
+    law_document_id uuid
+  );
+
+  if unique_id_count <> submitted_count or exists (
+    select 1
+    from jsonb_to_recordset(question_rows) as item(
+      question_id bigint,
+      law_document_id uuid
+    )
+    where item.question_id is null
+      or item.question_id < 1
+      or item.law_document_id is null
+  ) then
+    raise exception 'Update rows must contain unique question IDs and valid document IDs';
+  end if;
+
+  update public.questions q
+  set
+    question_text = btrim(item.question_text),
+    option_a = btrim(item.option_a),
+    option_b = btrim(item.option_b),
+    option_c = btrim(item.option_c),
+    option_d = btrim(item.option_d),
+    correct_answer = upper(btrim(item.correct_answer)),
+    explanation = nullif(btrim(item.explanation), '')
+  from jsonb_to_recordset(question_rows) as item(
+    question_id bigint,
+    law_document_id uuid,
+    question_text text,
+    option_a text,
+    option_b text,
+    option_c text,
+    option_d text,
+    correct_answer text,
+    explanation text
+  )
+  where q.id = item.question_id
+    and q.law_document_id = item.law_document_id;
+
+  get diagnostics affected_count = row_count;
+  if affected_count <> submitted_count then
+    raise exception 'Every question ID must belong to the supplied document ID';
+  end if;
+
+  update public.law_documents d
+  set
+    last_updated_at = current_date,
+    update_status = 'updated'
+  where d.id in (
+    select distinct item.law_document_id
+    from jsonb_to_recordset(question_rows) as item(law_document_id uuid)
+  );
+
+  return affected_count;
+end;
+$$;
+
+revoke all on function public.admin_update_questions_by_id(jsonb) from public;
+grant execute on function public.admin_update_questions_by_id(jsonb) to authenticated;
 
 create or replace function public.admin_reply_to_user_request(target_request_id uuid, reply_message text)
 returns uuid

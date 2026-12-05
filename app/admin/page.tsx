@@ -103,6 +103,15 @@ type LawDocument = {
   update_status: 'updated' | 'updating' | 'stable'
 }
 
+type DocumentDraft = {
+  code: string
+  title: string
+  short_title: string
+  premium_only: boolean
+  last_updated_at: string
+  update_status: LawDocument['update_status']
+}
+
 type AccountProfile = {
   id: string
   email: string | null
@@ -184,6 +193,7 @@ export default function AdminPage() {
   const [dailyActivity, setDailyActivity] = useState<DailyActivity[]>([])
   const [rankings, setRankings] = useState<AdminRankings | null>(null)
   const [rankingRefreshing, setRankingRefreshing] = useState<keyof AdminRankings | null>(null)
+  const [rankingExporting, setRankingExporting] = useState<keyof AdminRankings | null>(null)
   const [reports, setReports] = useState<QuestionReport[]>([])
   const [questionEditorOpen, setQuestionEditorOpen] = useState(false)
   const [questionEditorLoading, setQuestionEditorLoading] = useState(false)
@@ -197,6 +207,14 @@ export default function AdminPage() {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [documents, setDocuments] = useState<LawDocument[]>([])
+  const [newDocumentDraft, setNewDocumentDraft] = useState<DocumentDraft>({
+    code: '',
+    title: '',
+    short_title: '',
+    premium_only: false,
+    last_updated_at: '',
+    update_status: 'stable',
+  })
   const [profiles, setProfiles] = useState<AccountProfile[]>([])
   const [requesterProfiles, setRequesterProfiles] = useState<AccountProfile[]>([])
   const [userSearch, setUserSearch] = useState('')
@@ -678,11 +696,153 @@ export default function AdminPage() {
       if (result.error) throw result.error
     })
 
-  const updateDocument = (document: LawDocument, patch: Partial<Pick<LawDocument, 'premium_only' | 'update_status'>>) =>
+  const updateDocument = (document: LawDocument, patch: Partial<Pick<LawDocument, 'premium_only' | 'last_updated_at' | 'update_status'>>) =>
     runAction(`document-${document.id}`, 'Đã lưu cấu hình văn bản.', async () => {
       const { error } = await supabase.from('law_documents').update(patch).eq('id', document.id)
       if (error) throw error
     })
+
+  const createDocument = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const draft = newDocumentDraft
+    void runAction('document-create', 'Đã thêm văn bản luật.', async () => {
+      const { error } = await supabase.from('law_documents').insert({
+        code: draft.code.trim(),
+        title: draft.title.trim(),
+        short_title: draft.short_title.trim() || null,
+        premium_only: draft.premium_only,
+        last_updated_at: draft.last_updated_at || null,
+        update_status: draft.update_status,
+      })
+      if (error) throw error
+      setNewDocumentDraft({
+        code: '',
+        title: '',
+        short_title: '',
+        premium_only: false,
+        last_updated_at: '',
+        update_status: 'stable',
+      })
+    })
+  }
+
+  const exportQuestionRanking = async (key: 'correctQuestions' | 'incorrectQuestions') => {
+    const items = rankings?.[key] ?? []
+    if (items.length === 0) return
+
+    setRankingExporting(key)
+    setActionError('')
+    setNotice('')
+    try {
+      const questionIds = items.map((item) => {
+        const match = /^(\d+)-(?:correct|incorrect)$/.exec(item.id)
+        const id = match ? Number(match[1]) : NaN
+        if (!Number.isSafeInteger(id) || id < 1) {
+          throw new Error(`Không nhận diện được ID câu hỏi từ mục "${item.title}".`)
+        }
+        return id
+      })
+      const { data, error } = await supabase
+        .from('questions')
+        .select('id, law_document_id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation')
+        .in('id', questionIds)
+      if (error) throw error
+
+      const questionsById = new Map((data ?? []).map((question) => [question.id, question]))
+      if (questionsById.size !== questionIds.length) {
+        throw new Error('Một số câu hỏi trong bảng xếp hạng không còn tồn tại. Hãy làm mới bảng rồi thử lại.')
+      }
+
+      const documentIds = Array.from(new Set((data ?? []).map((question) => question.law_document_id)))
+      const { data: documentRows, error: documentError } = await supabase
+        .from('law_documents')
+        .select('id, code, title, short_title')
+        .in('id', documentIds)
+      if (documentError) throw documentError
+      const documentsById = new Map((documentRows ?? []).map((document) => [document.id, document]))
+      const { default: ExcelJS } = await import('exceljs')
+      const workbook = new ExcelJS.Workbook()
+      const sheet = workbook.addWorksheet('Questions')
+      const headers = [
+        'question_id',
+        'law_document_id',
+        'law_document_code',
+        'law_document_title',
+        'rank',
+        'selection_count',
+        'question_text',
+        'option_a',
+        'option_b',
+        'option_c',
+        'option_d',
+        'correct_answer',
+        'explanation',
+      ]
+      sheet.addRow(headers)
+      items.forEach((item, index) => {
+        const questionId = questionIds[index]
+        const question = questionsById.get(questionId)
+        if (!question) throw new Error(`Không tìm thấy câu hỏi #${questionId} khi tạo file Excel.`)
+        const document = documentsById.get(question.law_document_id)
+        if (!document) throw new Error(`Không tìm thấy văn bản của câu hỏi #${questionId}.`)
+        sheet.addRow([
+          question.id,
+          question.law_document_id,
+          document.code,
+          document.short_title || document.title,
+          index + 1,
+          item.count,
+          question.question_text,
+          question.option_a,
+          question.option_b,
+          question.option_c,
+          question.option_d,
+          question.correct_answer,
+          question.explanation ?? '',
+        ])
+      })
+      const header = sheet.getRow(1)
+      header.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF102C2B' } }
+      header.alignment = { vertical: 'middle', wrapText: true }
+      sheet.views = [{ state: 'frozen', ySplit: 1 }]
+      sheet.autoFilter = { from: 'A1', to: 'M1' }
+      sheet.columns = [
+        { width: 14 }, { width: 38 }, { width: 24 }, { width: 48 }, { width: 10 },
+        { width: 18 }, { width: 60 }, { width: 36 }, { width: 36 }, { width: 36 },
+        { width: 36 }, { width: 18 }, { width: 60 },
+      ]
+      const guide = workbook.addWorksheet('Instructions')
+      guide.addRows([
+        ['HƯỚNG DẪN CẬP NHẬT NHANH CÂU HỎI'],
+        ['Giữ nguyên question_id và law_document_id để hệ thống tìm đúng câu hỏi, kể cả khi câu thuộc nhiều văn bản.'],
+        ['Chỉnh nội dung câu hỏi, option_a đến option_d, correct_answer hoặc explanation rồi tải file này lên mục Cập nhật nhanh bằng Excel.'],
+        ['Không thay đổi các cột ID; file chỉ cập nhật câu hỏi hiện có, không thêm câu mới.'],
+        ['correct_answer chỉ nhận A, B, C hoặc D. Mỗi file nhập tối đa 500 câu hỏi.'],
+      ])
+      guide.getColumn(1).width = 110
+      guide.getRow(1).font = { bold: true, size: 14 }
+
+      const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+      const buffer = bytes.slice().buffer as ArrayBuffer
+      const listName = key === 'correctQuestions' ? 'chon-dung' : 'chon-sai'
+      const date = new Date().toISOString().slice(0, 10)
+      const url = URL.createObjectURL(new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `100-cau-${listName}-${date}.xlsx`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setNotice(`Đã xuất ${items.length} câu hỏi kèm question_id và law_document_id để cập nhật bằng Excel.`)
+    } catch (error) {
+      console.error('Lỗi xuất bảng xếp hạng câu hỏi:', error)
+      setActionError(`Không thể xuất Excel: ${getErrorMessage(error)}`)
+    } finally {
+      setRankingExporting(null)
+    }
+  }
 
   const setPremium = (profile: AccountProfile, enabled: boolean) =>
     runAction(`profile-${profile.id}`, enabled ? 'Đã cấp tài khoản Premium.' : 'Đã gỡ quyền Premium.', async () => {
@@ -879,6 +1039,8 @@ export default function AdminPage() {
                     items={rankings.correctQuestions}
                     onRefresh={() => void refreshRanking('correctQuestions')}
                     refreshing={rankingRefreshing === 'correctQuestions'}
+                    onExport={() => void exportQuestionRanking('correctQuestions')}
+                    exporting={rankingExporting === 'correctQuestions'}
                     onQuestionSelect={(item) => {
                       const questionId = Number(item.id.split('-')[0])
                       if (Number.isSafeInteger(questionId) && questionId > 0) void openQuestionEditor(questionId)
@@ -891,6 +1053,8 @@ export default function AdminPage() {
                     items={rankings.incorrectQuestions}
                     onRefresh={() => void refreshRanking('incorrectQuestions')}
                     refreshing={rankingRefreshing === 'incorrectQuestions'}
+                    onExport={() => void exportQuestionRanking('incorrectQuestions')}
+                    exporting={rankingExporting === 'incorrectQuestions'}
                     onQuestionSelect={(item) => {
                       const questionId = Number(item.id.split('-')[0])
                       if (Number.isSafeInteger(questionId) && questionId > 0) void openQuestionEditor(questionId)
@@ -1173,12 +1337,53 @@ export default function AdminPage() {
           {activeTab === 'documents' && (
             <section className="space-y-3">
               <SectionIntro title="Cấu hình văn bản luật" description="Quản lý nội dung Premium và trạng thái cập nhật hiển thị trên trang học viên." count={`${documents.length} văn bản`} />
+              <form onSubmit={createDocument} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900">Thêm văn bản</h3>
+                    <p className="mt-1 text-xs text-slate-500">Tạo văn bản để sau đó nhập câu hỏi trong mục Chỉnh sửa văn bản.</p>
+                  </div>
+                  <button type="submit" disabled={busyKey === 'document-create'} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:opacity-50">
+                    {busyKey === 'document-create' ? 'Đang thêm...' : 'Thêm văn bản'}
+                  </button>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Số hiệu văn bản
+                    <input required value={newDocumentDraft.code} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, code: event.target.value }))} placeholder="Ví dụ: 01/2026/TT-BNV" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-emerald-500" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Tên đầy đủ
+                    <input required value={newDocumentDraft.title} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, title: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-emerald-500" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Tên hiển thị ngắn (không bắt buộc)
+                    <input value={newDocumentDraft.short_title} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, short_title: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-emerald-500" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Ngày cập nhật hiển thị
+                    <input type="date" value={newDocumentDraft.last_updated_at} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, last_updated_at: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-emerald-500" />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                    <input type="checkbox" checked={newDocumentDraft.premium_only} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, premium_only: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 accent-emerald-700" />
+                    Chỉ dành cho Premium
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Trạng thái cập nhật
+                    <select value={newDocumentDraft.update_status} onChange={(event) => setNewDocumentDraft((current) => ({ ...current, update_status: event.target.value as LawDocument['update_status'] }))} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold outline-none focus:border-emerald-500">
+                      <option value="updated">Vừa cập nhật</option>
+                      <option value="updating">Đang cập nhật</option>
+                      <option value="stable">Đã ổn định</option>
+                    </select>
+                  </label>
+                </div>
+              </form>
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="hidden grid-cols-[minmax(0,1.5fr)_140px_180px] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid">
-                  <span>Văn bản</span><span>Premium</span><span>Trạng thái cập nhật</span>
+                <div className="hidden grid-cols-[minmax(0,1.3fr)_110px_170px_180px] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid">
+                  <span>Văn bản</span><span>Premium</span><span>Ngày cập nhật</span><span>Trạng thái cập nhật</span>
                 </div>
                 {documents.length === 0 ? <EmptyState text="Chưa có văn bản luật." /> : documents.map((document) => (
-                  <div key={document.id} className="grid gap-3 border-b border-slate-100 px-4 py-4 last:border-b-0 sm:px-5 md:grid-cols-[minmax(0,1.5fr)_140px_180px] md:items-center md:gap-4">
+                  <div key={document.id} className="grid gap-3 border-b border-slate-100 px-4 py-4 last:border-b-0 sm:px-5 md:grid-cols-[minmax(0,1.3fr)_110px_170px_180px] md:items-center md:gap-4">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold text-emerald-800">{document.code}</p>
                       <p className="mt-1 text-sm font-semibold text-slate-900">{document.short_title || document.title}</p>
@@ -1188,6 +1393,8 @@ export default function AdminPage() {
                       <input type="checkbox" checked={document.premium_only} disabled={busyKey === `document-${document.id}`} onChange={(event) => void updateDocument(document, { premium_only: event.target.checked })} className="h-4 w-4 rounded border-slate-300 accent-emerald-700" />
                       Chỉ Premium
                     </label>
+                    <label className="text-[11px] font-semibold text-slate-600 md:sr-only" htmlFor={`document-updated-${document.id}`}>Ngày cập nhật trên trang chủ</label>
+                    <input id={`document-updated-${document.id}`} type="date" aria-label={`Ngày cập nhật hiển thị trên trang chủ: ${document.code}`} value={document.last_updated_at ?? ''} disabled={busyKey === `document-${document.id}`} onChange={(event) => void updateDocument(document, { last_updated_at: event.target.value || null })} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 disabled:opacity-50" />
                     <select value={document.update_status} disabled={busyKey === `document-${document.id}`} onChange={(event) => void updateDocument(document, { update_status: event.target.value as LawDocument['update_status'] })} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 disabled:opacity-50">
                       <option value="updated">Vừa cập nhật</option>
                       <option value="updating">Đang cập nhật</option>
@@ -1295,6 +1502,8 @@ function RankingPanel({
   emptyText = 'Chưa có dữ liệu xếp hạng.',
   onRefresh,
   refreshing = false,
+  onExport,
+  exporting = false,
   onQuestionSelect,
 }: {
   title: string
@@ -1304,6 +1513,8 @@ function RankingPanel({
   emptyText?: string
   onRefresh: () => void
   refreshing?: boolean
+  onExport?: () => void
+  exporting?: boolean
   onQuestionSelect?: (item: RankingItem) => void
 }) {
   return (
@@ -1313,14 +1524,26 @@ function RankingPanel({
           <h2 className="font-bold text-slate-900">{title}</h2>
           <p className="mt-1 text-sm text-slate-500">{description}</p>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50"
-        >
-          {refreshing ? 'Đang tải...' : 'Làm mới'}
-        </button>
+        <div className="flex shrink-0 gap-2">
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              disabled={exporting || items.length === 0}
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {exporting ? 'Đang xuất...' : 'Xuất Excel'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50"
+          >
+            {refreshing ? 'Đang tải...' : 'Làm mới'}
+          </button>
+        </div>
       </div>
       {items.length === 0 ? (
         <p className="mt-5 rounded-xl bg-slate-50 px-3 py-4 text-sm text-slate-500">{emptyText}</p>
